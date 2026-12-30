@@ -268,12 +268,30 @@ function hourlyCells(schedule) {
 
 function renderSchedule(queue, assignment) {
   const schedule = assignment?.uzSchedule || currentSchedule(queue);
+  const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
-    ? `<div class="hourly-legend"><span><i class="legend-swatch on"></i>Є електроенергія</span><span><i class="legend-swatch off"></i>Відключення</span><span><i class="legend-swatch possible"></i>Можливе</span></div><div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік, прокрутіть горизонтально на вузькому екрані"><div class="hourly-list">${hourlyCells(schedule)}</div></div>`
-    : `<span class="schedule-empty">Графік ще не опубліковано</span>`;
-  return `<div class="hourly-block"><div class="hourly-heading"><strong>Черга ${esc(queue)}</strong><span>погодинний графік</span></div>${content}</div>`;
+    ? '<div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік"><div class="hourly-list">' + hourlyCells(schedule) + '</div></div>' +
+      '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Поточна година</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
+      '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>Дані оновлено о ' + (snapshot?.updated_at || '—') + '</span></div>'
+    : '<div class="schedule-empty">Графік ще не опубліковано</div>';
+  return '<section class="schedule-card"><div class="schedule-card-heading"><div><h3>Графік відключень</h3><span>Черга ' + esc(queue) + ', ' + date + '</span></div><div class="day-tabs"><button type="button" class="active">Сьогодні</button><button type="button" disabled>Завтра</button></div></div>' + content + '</section>';
 }
 
+function scheduleSummary(schedule) {
+  const values = Array.isArray(schedule?.today) ? schedule.today : [];
+  const ranges = [];
+  let start = null;
+  values.forEach((value, hour) => {
+    const off = value === 1 || value === 2 || value === 3;
+    if (off && start === null) start = hour;
+    if ((!off || hour === values.length - 1) && start !== null) {
+      const end = off && hour === values.length - 1 ? hour + 1 : hour;
+      ranges.push(String(start).padStart(2, '0') + ':00–' + String(end % 24).padStart(2, '0') + ':00');
+      start = null;
+    }
+  });
+  return ranges.length ? ranges.join(', ') + ' · Світла немає' : 'Сьогодні запланованих відключень немає';
+}
 function providerLabel(item) {
   return item.operator || item.supplier_name || 'Надавач послуг не вказаний';
 }
@@ -289,20 +307,28 @@ function groupAssignmentsByProvider(assignments) {
 }
 
 function renderProviderGroup(group, index, date) {
-  const panelId = `provider-panel-${index}`;
+  const panelId = 'provider-panel-' + index;
   const items = group.items;
-  const queues = items.map((item) => `<div class="queue-item primary"><div class="queue-topline"><span class="queue-label">Черга</span><span class="provider-source">${esc(providerLabel(item))}</span></div><strong class="queue-number">${esc(item.queue)}</strong></div>`).join('');
-  return `<section class="provider-panel ${index === 0 ? 'is-open' : ''}">
-    <button class="provider-toggle" type="button" aria-expanded="${index === 0}" aria-controls="${panelId}">
-      <span class="provider-toggle-copy"><span class="queue-label">Надавач послуг</span><strong>${esc(group.name)}</strong></span>
-      <span class="provider-chevron" aria-hidden="true">⌄</span>
-    </button>
-    <div class="provider-panel-body" id="${panelId}" ${index === 0 ? '' : 'hidden'}>
-      <div class="queue-grid">${queues}</div>
-      <div class="schedule-intro"><strong>Погодинний графік на ${date}</strong><span>24 години</span></div>
-      ${items.map((item) => renderSchedule(item.queue, item)).join('')}
-    </div>
-  </section>`;
+  const queues = items.map((item) => '<span class="provider-queue">Черга ' + esc(item.queue) + '</span>').join('');
+  const toggle = groupsCount > 1 ? '<button class="provider-toggle" type="button" aria-expanded="' + (index === 0) + '" aria-controls="' + panelId + '"><span class="provider-toggle-copy"><span class="queue-label">Надавач послуг</span><strong>' + esc(group.name) + '</strong></span><span class="provider-chevron" aria-hidden="true">⌄</span></button>' : '';
+  return '<section class="provider-panel ' + (index === 0 ? 'is-open' : '') + '">' + toggle + '<div class="provider-panel-body" id="' + panelId + '" ' + (index === 0 ? '' : 'hidden') + '><div class="provider-context"><span>' + esc(group.name) + '</span>' + queues + '</div>' + items.map((item) => renderSchedule(item.queue, item)).join('') + '</div></section>';
+}
+let groupsCount = 0;
+
+function renderStatusHero(assignments) {
+  const item = assignments[0];
+  const schedule = item?.uzSchedule || currentSchedule(item?.queue);
+  if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) return '';
+  const now = new Date();
+  const hour = now.getHours();
+  const value = schedule.today[hour];
+  const off = value === 1 || value === 2 || value === 3;
+  const label = off ? 'Світла немає' : 'Світло є';
+  let next = hour + 1;
+  while (next < 24 && ((schedule.today[next] === 1 || schedule.today[next] === 2 || schedule.today[next] === 3) === off)) next += 1;
+  const nextText = next < 24 ? (off ? 'Увімкнуть о ' : 'Вимкнуть о ') + String(next).padStart(2, '0') + ':00' : 'До кінця дня';
+  const left = next < 24 ? 'через ' + Math.max(0, next * 60 - (now.getHours() * 60 + now.getMinutes())) + ' хв' : 'змін більше немає';
+  return '<section class="status-hero ' + (off ? 'is-off' : '') + '" aria-live="polite"><div><small>Зараз ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + '</small><strong>' + label + '</strong></div><div class="status-next"><b>' + nextText + '</b><span>' + left + '</span></div></section>';
 }
 
 function renderResult(assignments, addressLabel) {
@@ -314,7 +340,8 @@ function renderResult(assignments, addressLabel) {
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const missing = !assignments.length ? '<div class="address-warning"><strong>Чергу для цього номера не знайдено</strong><span>Номер показано, але офіційний оператор наразі не надав для нього прив’язку до черги. Дані не вигадуємо — перевірте оновлення пізніше.</span></div>' : '';
   const providers = groupAssignmentsByProvider(assignments);
-  $('result-body').innerHTML = `${missing}${providers.map((group, index) => renderProviderGroup(group, index, date)).join('')}`;
+  groupsCount = providers.length;
+  $('result-body').innerHTML = missing + renderStatusHero(assignments) + providers.map((group, index) => renderProviderGroup(group, index, date)).join('');
   $('result-body').querySelectorAll('.provider-toggle').forEach((button) => {
     button.addEventListener('click', () => {
       const panel = document.getElementById(button.getAttribute('aria-controls'));
@@ -391,6 +418,16 @@ $('address-form').addEventListener('submit', (event) => {
 });
 
 $('change-address').addEventListener('click', () => { street.focus(); window.scrollTo({ top: $('address-form').getBoundingClientRect().top + window.scrollY - 24, behavior: 'smooth' }); });
+
+const adDialog = $('ad-contact-dialog');
+$('ad-slot-card')?.addEventListener('click', () => adDialog?.showModal());
+$('ad-contact-close')?.addEventListener('click', () => adDialog?.close());
+$('ad-contact-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const note = $('ad-contact-note');
+  note.textContent = 'Дякуємо! Контактну форму підготовлено. Після підключення пошти заявка надсилатиметься власнику сервісу.';
+  note.hidden = false;
+});
 
 loadSnapshot().then(() => {
   region.value = regions[0].label;

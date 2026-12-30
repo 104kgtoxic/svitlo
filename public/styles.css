@@ -253,3 +253,59 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; }
 @media (min-width:640px) and (max-width:1099.98px) {
  .hourly-list { grid-template-columns:repeat(12,minmax(0,1fr)); } .hour-cell:nth-child(12n+1) { border-radius:8px 0 0 8px; } .hour-cell:nth-child(12n) { border-radius:0 8px 8px 0; }
 }
+
+/* Exact composition from the supplied design template */
+.result-card { background:transparent; box-shadow:none; padding:0; margin-top:18px; }
+.result-topline { display:none; }
+.result-body { display:flex; flex-direction:column; gap:16px; }
+.provider-panel { border:0; border-radius:0; background:transparent; }
+.provider-panel-body { padding:0; border:0; }
+.provider-context { color:var(--muted); display:flex; align-items:center; gap:10px; font-size:13px; margin:0 0 8px 1px; }
+.provider-context > span:first-child { display:none; }
+.provider-queue { color:var(--ink); font-weight:600; }
+.schedule-card { background:var(--card); border-radius:20px; padding:16px; box-shadow:var(--shadow); }
+.schedule-card-heading { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-bottom:12px; }
+.schedule-card-heading h3 { margin:0; font-size:17px; }
+.schedule-card-heading span { color:var(--muted); font-size:13px; }
+.day-tabs { display:flex; gap:3px; background:var(--paper); padding:3px; border-radius:12px; }
+.day-tabs button { border:0; border-radius:9px; background:transparent; padding:9px 13px; color:var(--ink); font-size:12px; }
+.day-tabs button.active { background:var(--card); border:1px solid var(--field); }
+.day-tabs button:disabled { opacity:1; }
+.hourly-block { border:0; border-radius:0; margin:0; padding:0; }
+.hourly-heading { display:none; }
+.hourly-list { border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.hour-cell { border-width:0 1px 0 0; border-radius:0!important; }
+.hour-cell:last-child { border-right:0; }
+.hour-cell.on { background:var(--card); color:var(--ink); }
+.hour-cell.off { background:var(--blue); color:#fff; }
+.hour-cell.possible { background:repeating-linear-gradient(135deg,var(--card) 0 6px,#d3d9e6 6px 9px); }
+.hourly-legend { margin:12px 0 10px; }
+.legend-swatch.now { background:var(--gold); }
+.schedule-summary { align-items:center; background:var(--paper); border-radius:10px; display:flex; justify-content:space-between; gap:12px; padding:11px 14px; }
+.schedule-summary strong { font-size:19px; }
+.schedule-summary span { color:var(--muted); font-size:11px; }
+.ad-slot-card { cursor:pointer; }
+.ad-slot-card:hover { border-color:var(--blue); background:var(--blue-soft); }
+dialog { background:var(--card); color:var(--ink); }
+dialog textarea { width:100%; resize:vertical; border:1px solid var(--line); border-radius:11px; padding:12px; font:inherit; background:var(--card); color:var(--ink); }
+dialog label { color:var(--muted); }
+@media (max-width:639.98px) {
+ .schedule-card { border-radius:16px; padding:12px; }
+ .schedule-card-heading { align-items:flex-start; flex-direction:column; }
+ .day-tabs { align-self:stretch; }
+ .day-tabs button { flex:1; }
+ .schedule-summary { align-items:flex-start; flex-direction:column; }
+ .schedule-summary strong { font-size:17px; }
+ .hour-cell { min-height:76px; }
+}
+
+.status-hero { align-items:flex-end; background:#fcedc0; border-radius:20px; color:#33290b; display:flex; justify-content:space-between; gap:20px; padding:20px 22px; }
+.status-hero small { display:block; font-size:13px; }
+.status-hero strong { display:block; font-size:36px; line-height:1.05; }
+.status-next { display:grid; gap:2px; text-align:left; }
+.status-next b { font-size:18px; } .status-next span { font-size:13px; }
+.status-hero.is-off { background:var(--blue); color:#fff; }
+@media (max-width:639.98px) {
+ .status-hero { align-items:flex-start; flex-direction:column; padding:18px; }
+ .status-hero strong { font-size:31px; } .status-next b { font-size:16px; }
+}

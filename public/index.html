@@ -80,9 +80,22 @@
       <div class="ad-copy"><span>Реклама</span><strong>Товари для вашого дому</strong><small>Підберіть двері, плитку та сантехніку на yh-ua.com</small></div>
       <a class="ad-link" href="https://www.yh-ua.com" rel="sponsored noopener">Переглянути</a>
     </aside>
-    <aside class="ad-slot-card" aria-label="Рекламне місце">
-      <span>Рекламне місце</span><small>300 × 250 · на мобільному / 728 × 90 · на широкому екрані</small>
+    <aside class="ad-slot-card" id="ad-slot-card" aria-label="Рекламне місце">
+      <span>Місце для вашої реклами</span><small>Цікаво? Тисни тут.</small>
     </aside>
+
+    <dialog id="ad-contact-dialog" aria-labelledby="ad-contact-title">
+      <form id="ad-contact-form">
+        <button class="close-button" type="button" id="ad-contact-close" aria-label="Закрити">×</button>
+        <h2 id="ad-contact-title">Розмістити рекламу</h2>
+        <p>Залиште контакти — ми зв’яжемося з вами.</p>
+        <label>Ваше ім’я<input name="name" required autocomplete="name"></label>
+        <label>Телефон або email<input name="contact" required autocomplete="email"></label>
+        <label>Повідомлення<textarea name="message" rows="3" placeholder="Що бажаєте рекламувати?"></textarea></label>
+        <button class="primary-button" type="submit">Надіслати заявку</button>
+        <p class="form-error" id="ad-contact-note" hidden></p>
+      </form>
+    </dialog>
 
     <footer>
       <span>Інформаційний сервіс. Не є оператором електромережі.</span>
