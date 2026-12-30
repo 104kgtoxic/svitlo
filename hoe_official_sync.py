@@ -36,8 +36,9 @@ def clean(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("\xa0", " ")).strip()
 
 
-def street_id(label: str) -> str:
-    return "hoe:" + hashlib.sha1(label.casefold().encode("utf-8")).hexdigest()[:20]
+def value_id(*parts: str) -> str:
+    source = "|".join(part.casefold().strip() for part in parts)
+    return "hoe:" + hashlib.sha1(source.encode("utf-8")).hexdigest()[:20]
 
 
 def house_label(value: str) -> str | None:
@@ -104,25 +105,33 @@ def find_xlsx(page: str) -> str:
     return BASE + urllib.parse.quote(path, safe="/:?=&%")
 
 
-def parse_queues(page: str) -> tuple[list[dict], dict, dict]:
+def parse_queues(page: str) -> tuple[list[dict], list[dict], dict, dict, dict]:
     workbook_url = find_xlsx(page)
     rows = xlsx_rows(get(workbook_url))
     header = next((i for i, row in enumerate(rows) if {clean(x).casefold() for x in row} >= {"населений пункт", "вулиця", "список будинків", "черга/підчерга"}), None)
     if header is None:
         raise RuntimeError("official queue workbook header changed")
-    streets: dict[str, str] = {}
+    settlements: dict[str, str] = {}
+    streets: dict[str, dict] = {}
+    settlement_streets: dict[str, list[str]] = {}
     houses: dict[str, set[str]] = {}
     assignments: dict[str, list[dict]] = {}
     for settlement, raw_street, raw_houses, raw_queue in rows[header + 1:]:
-        if clean(settlement).casefold() != "шепетівка":
+        settlement = clean(settlement)
+        if not settlement:
             continue
         street = clean(raw_street)
         queue_match = re.search(r"(\d{1,2})\s*[.,]\s*(\d{1,2})", raw_queue)
         if not street or not queue_match:
             continue
         queue = f"{int(queue_match.group(1))}.{int(queue_match.group(2))}"
-        sid = street_id(street)
-        streets[sid] = street
+        settlement_id = value_id("settlement", settlement)
+        sid = value_id("street", settlement, street)
+        settlements[settlement_id] = settlement
+        streets[sid] = {"value": sid, "label": street, "settlement": settlement_id}
+        settlement_streets.setdefault(settlement_id, [])
+        if sid not in settlement_streets[settlement_id]:
+            settlement_streets[settlement_id].append(sid)
         houses.setdefault(sid, set())
         for house in split_houses(raw_houses):
             houses[sid].add(house)
@@ -131,8 +140,11 @@ def parse_queues(page: str) -> tuple[list[dict], dict, dict]:
             item = {"operator": "АТ «Хмельницькобленерго»", "supplier_name": "АТ «Хмельницькобленерго»", "supplier_slug": "khmelnytska_oblast_oblenergo", "queue": queue, "source": "hoe_official_xlsx"}
             if item not in assignments[key]:
                 assignments[key].append(item)
-    return ([{"value": sid, "label": label} for sid, label in sorted(streets.items(), key=lambda item: item[1])],
-            {sid: sorted(values) for sid, values in houses.items()}, assignments)
+    settlement_items = [{"value": sid, "label": label} for sid, label in sorted(settlements.items(), key=lambda item: item[1])]
+    street_items = sorted(streets.values(), key=lambda item: (item["settlement"], item["label"]))
+    return (settlement_items, street_items,
+            {sid: sorted(values) for sid, values in houses.items()}, assignments,
+            {sid: sorted(values) for sid, values in settlement_streets.items()})
 
 
 def parse_schedule_text(markup: str, day: date) -> dict[str, dict]:
@@ -179,12 +191,12 @@ def parse_schedules(news: str, now: date) -> dict[str, dict]:
 def main() -> int:
     now = datetime.now().date()
     queue_page = get(QUEUE_PAGE).decode("utf-8", "replace")
-    streets, houses, assignments = parse_queues(queue_page)
+    settlements, streets, houses, assignments, settlement_streets = parse_queues(queue_page)
     schedules = parse_schedules(get(NEWS_PAGE).decode("utf-8", "replace"), now)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"version": 1, "source": "hoe_official", "fetched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "streets": streets, "houses": houses, "assignments": assignments, "schedules": schedules}
+    payload = {"version": 2, "source": "hoe_official", "fetched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "settlements": settlements, "streets": streets, "settlement_streets": settlement_streets, "houses": houses, "assignments": assignments, "schedules": schedules}
     OUT.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(json.dumps({"streets": len(streets), "addresses": len(assignments), "schedules": len(schedules), "file": str(OUT)}, ensure_ascii=False))
+    print(json.dumps({"settlements": len(settlements), "streets": len(streets), "addresses": len(assignments), "schedules": len(schedules), "file": str(OUT)}, ensure_ascii=False))
     return 0
 
 

@@ -72,7 +72,8 @@ function resetInput(input, menu, placeholder, disabled) {
 }
 
 function streetItems(query) {
-  return liveStreets.length ? liveStreets : (snapshot?.streets || []).filter((item) => !query || item.label.toLocaleLowerCase('uk').includes(query));
+  const source = liveStreets.length ? liveStreets : (snapshot?.streets || []);
+  return source.filter((item) => !query || item.label.toLocaleLowerCase('uk').includes(query));
 }
 
 function houseItems(query) {
@@ -137,15 +138,15 @@ async function showSelectedAddress(houseValue) {
 
 setupCombobox(region, $('region-options'), async (query) => regions.filter((item) => item.label.toLocaleLowerCase('uk').includes(query)), async (item) => {
   region.value = item.label;
-  resetInput(settlement, $('settlement-options'), 'Введіть місто', false);
+  resetInput(settlement, $('settlement-options'), 'Введіть населений пункт', false);
   resetInput(street, $('street-options'), 'Спочатку оберіть населений пункт', true);
   resetInput(house, $('house-options'), 'Спочатку оберіть вулицю', true);
   result.hidden = true;
 });
 
-setupCombobox(settlement, $('settlement-options'), async (query) => [{ value: 'UA68060330010023704', katottg: 'UA68060330010023704', label: 'м. Шепетівка' }].filter((item) => item.label.toLocaleLowerCase('uk').includes(query)), async (item) => {
+setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlements || [], async (item) => {
   selectedSettlement = item;
-  liveStreets = snapshot?.streets || [];
+  liveStreets = (snapshot?.streets || []).filter((streetItem) => streetItem.settlement === item.value);
   selectedStreet = null;
   resetInput(street, $('street-options'), 'Введіть вулицю', false);
   resetInput(house, $('house-options'), 'Спочатку оберіть вулицю', true);
@@ -176,9 +177,7 @@ $('change-address').addEventListener('click', () => { street.focus(); window.scr
 
 loadSnapshot().then(() => {
   region.value = regions[0].label;
-  selectedSettlement = { value: 'UA68060330010023704', katottg: 'UA68060330010023704', label: 'м. Шепетівка' };
-  liveStreets = snapshot.streets || [];
-  resetInput(settlement, $('settlement-options'), 'Введіть місто', false);
+  resetInput(settlement, $('settlement-options'), 'Введіть населений пункт', false);
 }).catch(() => {
   $('form-error').textContent = 'Дані тимчасово недоступні. Спробуйте оновити сторінку.';
   $('form-error').hidden = false;
