@@ -468,7 +468,6 @@ $('ad-contact-form')?.addEventListener('submit', (event) => {
   const note = $('ad-contact-note');
   const form = event.currentTarget;
   const submit = form.querySelector('button[type="submit"]');
-  const address = $('result-address')?.textContent || '';
   const data = Object.fromEntries(new FormData(form).entries());
   submit.disabled = true;
   note.textContent = 'Надсилаємо заявку…';
@@ -476,7 +475,7 @@ $('ad-contact-form')?.addEventListener('submit', (event) => {
   fetch('/api/ad-contact', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...data, address }),
+    body: JSON.stringify(data),
   }).then(async (response) => {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');

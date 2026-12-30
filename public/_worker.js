@@ -20,13 +20,11 @@ async function adContact(request, env) {
   const name = clean(body.name, 120);
   const contact = clean(body.contact, 160);
   const message = clean(body.message, 1000);
-  const address = clean(body.address, 240);
   if (!name || !contact) return json({ ok: false, error: 'name_and_contact_required' }, 400);
   const text = [
     '📣 Нова заявка на рекламу зі svitlo.yh-ua.com', '',
     `Ім’я: ${name}`, `Контакт: ${contact}`,
     message ? `Повідомлення: ${message}` : '',
-    address ? `Адреса на момент заявки: ${address}` : '',
     `Час: ${new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short' }).format(new Date())}`,
   ].filter(Boolean).join('\n');
   const telegram = await fetch(`https://api.telegram.org/bot${env.SVITLO_TELEGRAM_BOT_TOKEN}/sendMessage`, {
