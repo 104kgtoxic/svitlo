@@ -93,7 +93,7 @@ button { cursor: pointer; font: inherit; }
 .hour-cell.possible { background: #ffe0a8; border-color: #f0c56d; color: #8a5b16; }
 .legend-swatch { border-radius: 3px; display: inline-block; height: 10px; margin-right: 4px; vertical-align: -1px; width: 10px; }
 .legend-swatch.on { background: #b9dfc2; }
-.legend-swatch.off { background: #e89e95; }
+.legend-swatch.off { background: var(--blue); }
 .legend-swatch.possible { background: #f0c56d; }
 .schedule-empty { color: var(--muted); font-size: 13px; }
 .address-warning { background: #fff8e8; border: 1px solid #f0d28d; border-radius: 12px; color: #704f16; display: grid; gap: 5px; margin: 12px 0; padding: 13px 15px; }

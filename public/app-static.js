@@ -282,11 +282,14 @@ function renderSchedule(queue, assignment) {
   const schedule = assignment?.uzSchedule || currentSchedule(queue);
   const tomorrow = tomorrowSchedule(queue, assignment);
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
-  const updated = snapshot?.fetched_at ? new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(new Date(snapshot.fetched_at)) : '—';
+  const updatedDate = snapshot?.fetched_at ? new Date(snapshot.fetched_at) : new Date();
+  const hasSourceTimestamp = !Number.isNaN(updatedDate.valueOf());
+  const updated = new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(hasSourceTimestamp ? updatedDate : new Date());
+  const updatedLabel = snapshot?.fetched_at ? 'Дані оновлено о ' : 'Дані перевірено о ';
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
     ? '<div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік"><div class="hourly-list">' + hourlyCells(schedule) + '</div></div>' +
       '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Поточна година</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
-      '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>Дані оновлено о ' + updated + '</span></div>'
+      '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>' + updatedLabel + updated + '</span></div>'
     : '<div class="schedule-empty">Графік ще не опубліковано</div>';
   // Until a real tomorrow schedule exists, do not render a dead tab.
   // The message makes the data state explicit to the visitor.
