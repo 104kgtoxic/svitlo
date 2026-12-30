@@ -141,16 +141,56 @@ function renderSchedule(queue) {
   return `<div class="hourly-block"><div class="hourly-heading"><strong>Черга ${esc(queue)}</strong><span>погодинний графік</span></div>${content}</div>`;
 }
 
+function providerLabel(item) {
+  return item.operator || item.supplier_name || 'Надавач послуг не вказаний';
+}
+
+function groupAssignmentsByProvider(assignments) {
+  const groups = new Map();
+  assignments.forEach((item) => {
+    const key = item.supplier_slug || providerLabel(item);
+    if (!groups.has(key)) groups.set(key, { name: providerLabel(item), items: [] });
+    groups.get(key).items.push(item);
+  });
+  return [...groups.values()];
+}
+
+function renderProviderGroup(group, index, date) {
+  const panelId = `provider-panel-${index}`;
+  const items = group.items;
+  const queues = items.map((item) => `<div class="queue-item primary"><div class="queue-topline"><span class="queue-label">Черга</span><span class="provider-source">${esc(providerLabel(item))}</span></div><strong class="queue-number">${esc(item.queue)}</strong></div>`).join('');
+  return `<section class="provider-panel ${index === 0 ? 'is-open' : ''}">
+    <button class="provider-toggle" type="button" aria-expanded="${index === 0}" aria-controls="${panelId}">
+      <span class="provider-toggle-copy"><span class="queue-label">Надавач послуг</span><strong>${esc(group.name)}</strong></span>
+      <span class="provider-chevron" aria-hidden="true">⌄</span>
+    </button>
+    <div class="provider-panel-body" id="${panelId}" ${index === 0 ? '' : 'hidden'}>
+      <div class="queue-grid">${queues}</div>
+      <div class="schedule-intro"><strong>Погодинний графік на ${date}</strong><span>24 години</span></div>
+      ${items.map((item) => renderSchedule(item.queue)).join('')}
+    </div>
+  </section>`;
+}
+
 function renderResult(assignments, addressLabel) {
   $('result-address').textContent = addressLabel;
   const fetched = snapshot?.fetched_at ? new Date(snapshot.fetched_at) : null;
   $('freshness').textContent = fetched && !Number.isNaN(fetched.valueOf())
     ? `Дані оновлено ${new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(fetched)}`
     : 'Дані оновлено';
-  const queues = assignments.map((item) => `<div class="queue-item primary"><div class="queue-topline"><span class="queue-label">Черга</span><span class="provider-source">${esc(item.operator || item.supplier_name || 'Надавач послуг')}</span></div><strong class="queue-number">${esc(item.queue)}</strong><span class="queue-provider">Надавач послуг: ${esc(item.operator || item.supplier_name || 'не вказаний')}</span></div>`).join('');
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const missing = !assignments.length ? '<div class="address-warning"><strong>Чергу для цього номера не знайдено</strong><span>Номер показано, але офіційний оператор наразі не надав для нього прив’язку до черги. Дані не вигадуємо — перевірте оновлення пізніше.</span></div>' : '';
-  $('result-body').innerHTML = `${missing}<div class="queue-grid">${queues}</div>${assignments.length ? `<div class="schedule-intro"><strong>Погодинний графік на ${date}</strong><span>24 години</span></div>${assignments.map((item) => renderSchedule(item.queue)).join('')}` : ''}`;
+  const providers = groupAssignmentsByProvider(assignments);
+  $('result-body').innerHTML = `${missing}${providers.map((group, index) => renderProviderGroup(group, index, date)).join('')}`;
+  $('result-body').querySelectorAll('.provider-toggle').forEach((button) => {
+    button.addEventListener('click', () => {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const open = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!open));
+      button.closest('.provider-panel').classList.toggle('is-open', !open);
+      panel.hidden = open;
+    });
+  });
 }
 
 async function showSelectedAddress(houseValue) {
