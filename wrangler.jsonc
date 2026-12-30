@@ -1,9 +1,5 @@
 {
-  "name": "svitlo",
-  "main": "src/index.js",
+  "name": "svitlo-site",
   "compatibility_date": "2026-12-30",
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS"
-  }
+  "pages_build_output_dir": "./public"
 }
