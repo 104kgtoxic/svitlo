@@ -227,3 +227,29 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; }
   .hour-cell { min-height: 58px; border-radius: 8px; }
   .hour-status { color: inherit; }
 }
+
+/* Сітка та рекламні місця з переданого дизайн-шаблону. */
+.ad-card { align-items:center; background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); display:flex; gap:16px; margin-top:18px; min-height:128px; padding:16px; }
+.ad-mark { align-items:center; background:var(--blue); border-radius:14px; color:var(--gold); display:grid; flex:0 0 96px; font-size:13px; font-weight:800; height:96px; letter-spacing:.08em; line-height:1.15; place-content:center; text-align:center; }
+.ad-copy { display:grid; gap:4px; min-width:0; flex:1 1 auto; }
+.ad-copy span,.ad-slot-card>span { color:var(--muted); font-size:12px; }
+.ad-copy strong { font-size:18px; line-height:1.25; }
+.ad-copy small,.ad-slot-card small { color:var(--muted); font-size:13px; }
+.ad-link { align-items:center; border:1px solid var(--field); border-radius:12px; color:var(--ink); display:inline-flex; flex:0 0 auto; height:44px; padding:0 16px; text-decoration:none; }
+.ad-link:hover { background:var(--blue-soft); }
+.ad-slot-card { align-items:center; background:var(--card); border:1px dashed var(--line); border-radius:20px; display:flex; flex-direction:column; gap:7px; justify-content:center; margin-top:18px; min-height:128px; text-align:center; }
+.hourly-scroll { overflow:visible; padding-bottom:0; }
+.hourly-list { gap:0; min-width:0; grid-template-columns:repeat(24,minmax(0,1fr)); }
+.hour-cell { border-radius:0; min-width:0; min-height:106px; padding:7px 3px; }
+.hour-cell:first-child { border-radius:10px 0 0 10px; } .hour-cell:last-child { border-radius:0 10px 10px 0; }
+.hour-label { font-size:11px; }
+@media (max-width:639.98px) {
+ .ad-card { align-items:center; border-radius:16px; padding:12px; } .ad-mark { flex-basis:64px; height:64px; font-size:10px; }
+ .ad-copy strong { font-size:15px; } .ad-copy small { font-size:11px; } .ad-link { height:38px; padding:0 10px; font-size:12px; }
+ .ad-slot-card { min-height:110px; } .hourly-list { grid-template-columns:repeat(6,minmax(0,1fr)); } .hour-cell { min-height:76px; padding:6px 2px; }
+ .hour-label { font-size:10px; writing-mode:vertical-rl; transform:rotate(180deg); } .hour-icon { height:20px; width:20px; } .hour-status { font-size:8px; line-height:1; }
+ .hour-cell:nth-child(6n+1) { border-radius:8px 0 0 8px; } .hour-cell:nth-child(6n) { border-radius:0 8px 8px 0; }
+}
+@media (min-width:640px) and (max-width:1099.98px) {
+ .hourly-list { grid-template-columns:repeat(12,minmax(0,1fr)); } .hour-cell:nth-child(12n+1) { border-radius:8px 0 0 8px; } .hour-cell:nth-child(12n) { border-radius:0 8px 8px 0; }
+}
