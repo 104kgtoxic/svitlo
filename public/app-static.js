@@ -288,14 +288,13 @@ function renderSchedule(queue, assignment) {
   const updatedLabel = snapshot?.fetched_at ? 'Дані оновлено о ' : 'Дані перевірено о ';
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
     ? '<div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік"><div class="hourly-list">' + hourlyCells(schedule) + '</div></div>' +
-      '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Поточна година</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
+      '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Актуальний час</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
       '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>' + updatedLabel + updated + '</span></div>'
     : '<div class="schedule-empty">Графік ще не опубліковано</div>';
   // Until a real tomorrow schedule exists, do not render a dead tab.
   // The message makes the data state explicit to the visitor.
   const tomorrowControl = '';
-  const tomorrowMessage = '<p class="schedule-empty schedule-tomorrow-empty">Суб\'єкт розподілу електроенергії поки ще не надав графіки.</p>';
-  return '<section class="schedule-card"><div class="schedule-card-heading"><div><h3>Графік відключень</h3><span>Черга ' + esc(queue) + ', ' + date + '</span></div><div class="day-tabs"><button type="button" class="active">Сьогодні</button>' + tomorrowControl + '</div></div>' + content + tomorrowMessage + '</section>';
+  return '<section class="schedule-card"><div class="schedule-card-heading"><div><h3>Графік відключень</h3><span>Черга ' + esc(queue) + ', ' + date + '</span></div><div class="day-tabs"><button type="button" class="active">Сьогодні</button>' + tomorrowControl + '</div></div>' + content + '</section>';
 }
 
 function scheduleSummary(schedule) {
