@@ -1,0 +1,11 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logallrefupdates = true
+[user]
+	name = 104kgtoxic
+	email = 104kgtoxic@users.noreply.github.com
+[remote "origin"]
+	url = https://github.com/104kgtoxic/svitlo.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
