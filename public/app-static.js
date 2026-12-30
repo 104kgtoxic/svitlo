@@ -463,8 +463,25 @@ $('ad-contact-close')?.addEventListener('click', () => adDialog?.close());
 $('ad-contact-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
   const note = $('ad-contact-note');
-  note.textContent = 'Дякуємо! Контактну форму підготовлено. Після підключення пошти заявка надсилатиметься власнику сервісу.';
+  const form = event.currentTarget;
+  const submit = form.querySelector('button[type="submit"]');
+  const address = $('result-address')?.textContent || '';
+  const data = Object.fromEntries(new FormData(form).entries());
+  submit.disabled = true;
+  note.textContent = 'Надсилаємо заявку…';
   note.hidden = false;
+  fetch('/api/ad-contact', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...data, address }),
+  }).then(async (response) => {
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');
+    note.textContent = 'Дякуємо! Заявку надіслано. Ми зв’яжемося з вами.';
+    form.reset();
+  }).catch(() => {
+    note.textContent = 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.';
+  }).finally(() => { submit.disabled = false; });
 });
 renderBanners().catch((error) => console.warn('Banner config unavailable', error));
 
