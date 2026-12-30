@@ -233,6 +233,16 @@ function currentSchedule(queue) {
   return snapshot?.schedules?.[`${day}|${queue}`] || null;
 }
 
+function tomorrowSchedule(queue, assignment) {
+  if (assignment?.uzSchedule?.tomorrow && Array.isArray(assignment.uzSchedule.tomorrow)) {
+    return { ...assignment.uzSchedule, today: assignment.uzSchedule.tomorrow };
+  }
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = tomorrow.toISOString().slice(0, 10);
+  return snapshot?.schedules?.[`${day}|${queue}`] || null;
+}
+
 function buildIntervals(values, possible) {
   const states = [];
   for (let hour = 0; hour < 24; hour += 1) {
@@ -263,20 +273,26 @@ function hourlyCells(schedule) {
     const compactLabel = String(hour).padStart(2, '0') + '–' + String((hour + 1) % 24).padStart(2, '0');
     const status = off ? 'Відключення' : (maybe ? 'Можливе відключення' : 'Є електроенергія');
     const icon = off ? '×' : (maybe ? '!' : '✓');
-    return '<div class="hour-cell ' + kind + '" aria-label="' + esc(label + ': ' + status) + '"><span class="hour-label">' + esc(compactLabel) + '</span><strong class="hour-icon" aria-hidden="true">' + icon + '</strong><span class="hour-status">' + esc(status) + '</span></div>';
+    const isNow = hour === new Date().getHours();
+    return '<div class="hour-cell ' + kind + (isNow ? ' now' : '') + '" aria-label="' + esc(label + ': ' + status) + '"><span class="hour-label">' + esc(compactLabel) + '</span><strong class="hour-icon" aria-hidden="true">' + icon + '</strong><span class="hour-status">' + esc(status) + '</span></div>';
   }).join('');
 }
 
 function renderSchedule(queue, assignment) {
   const schedule = assignment?.uzSchedule || currentSchedule(queue);
+  const tomorrow = tomorrowSchedule(queue, assignment);
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const updated = snapshot?.fetched_at ? new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(new Date(snapshot.fetched_at)) : '—';
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
     ? '<div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік"><div class="hourly-list">' + hourlyCells(schedule) + '</div></div>' +
       '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Поточна година</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
-      '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>Дані оновлено о ' + (snapshot?.updated_at || '—') + '</span></div>'
+      '<div class="schedule-summary"><strong>' + scheduleSummary(schedule) + '</strong><span>Дані оновлено о ' + updated + '</span></div>'
     : '<div class="schedule-empty">Графік ще не опубліковано</div>';
-  return '<section class="schedule-card"><div class="schedule-card-heading"><div><h3>Графік відключень</h3><span>Черга ' + esc(queue) + ', ' + date + '</span></div><div class="day-tabs"><button type="button" class="active">Сьогодні</button><button type="button" disabled>Завтра</button></div></div>' + content + '</section>';
+  // Until a real tomorrow schedule exists, do not render a dead tab.
+  // The message makes the data state explicit to the visitor.
+  const tomorrowControl = '';
+  const tomorrowMessage = '<p class="schedule-empty schedule-tomorrow-empty">Суб\'єкт розподілу електроенергії поки ще не надав графіки.</p>';
+  return '<section class="schedule-card"><div class="schedule-card-heading"><div><h3>Графік відключень</h3><span>Черга ' + esc(queue) + ', ' + date + '</span></div><div class="day-tabs"><button type="button" class="active">Сьогодні</button>' + tomorrowControl + '</div></div>' + content + tomorrowMessage + '</section>';
 }
 
 function scheduleSummary(schedule) {
@@ -329,7 +345,10 @@ function renderStatusHero(assignments) {
   let next = hour + 1;
   while (next < 24 && ((schedule.today[next] === 1 || schedule.today[next] === 2 || schedule.today[next] === 3) === off)) next += 1;
   const nextText = next < 24 ? (off ? 'Увімкнуть о ' : 'Вимкнуть о ') + String(next).padStart(2, '0') + ':00' : 'До кінця дня';
-  const left = next < 24 ? 'через ' + Math.max(0, next * 60 - (now.getHours() * 60 + now.getMinutes())) + ' хв' : 'змін більше немає';
+  const minutesLeft = next < 24 ? Math.max(0, next * 60 - (now.getHours() * 60 + now.getMinutes())) : 0;
+  const left = next < 24
+    ? 'через ' + (minutesLeft >= 60 ? Math.floor(minutesLeft / 60) + ' год' + (minutesLeft % 60 ? ' ' + (minutesLeft % 60) + ' хв' : '') : minutesLeft + ' хв')
+    : 'змін більше немає';
   return '<section class="status-hero ' + (off ? 'is-off' : '') + '" aria-live="polite"><div><small>Зараз ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + '</small><strong>' + label + '</strong></div><div class="status-next"><b>' + nextText + '</b><span>' + left + '</span></div></section>';
 }
 
@@ -421,8 +440,25 @@ $('address-form').addEventListener('submit', (event) => {
 
 $('change-address').addEventListener('click', () => { street.focus(); window.scrollTo({ top: $('address-form').getBoundingClientRect().top + window.scrollY - 24, behavior: 'smooth' }); });
 
+async function renderBanners() {
+  const root = $('banners-root');
+  if (!root) return;
+  const config = await fetch('banners.json?v=1', { cache: 'no-store' }).then((response) => response.json());
+  const shop = config.shop || {};
+  const partner = config.partner || {};
+  const partnerActive = Boolean(partner.active) && (!partner.until || new Date(partner.until + 'T23:59:59') >= new Date());
+  const shopImage = shop.image
+    ? '<img src="' + esc(shop.image) + '" alt="" loading="lazy">'
+    : '<svg viewBox="0 0 520 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="520" height="240" fill="#f7e4b3"/><rect x="260" width="260" height="240" fill="#8fb1a8"/><rect x="42" y="28" width="100" height="180" fill="#7d4e2b"/><rect x="56" y="44" width="72" height="150" fill="#91603a"/><circle cx="390" cy="80" r="44" fill="#eef5f3"/></svg>';
+  const shopBadge = shop.badge ? '<span class="bn-badge">' + esc(shop.badge) + '</span>' : '<span class="bn-badge"></span>';
+  const shopPhone = shop.phone && shop.phoneHref ? '<a class="bn-link" href="' + esc(shop.phoneHref) + '">' + esc(shop.phone) + '</a>' : '';
+  const partnerOrFree = partnerActive
+    ? '<div class="bn-wrap"><aside class="bn bn-ad" aria-label="Реклама"><div class="bn-pic"><img src="' + esc(partner.image) + '" alt=""></div><div class="bn-text"><div class="bn-top"><span>Реклама</span><span class="bn-badge">' + esc(partner.badge || '') + '</span></div><p class="bn-title">' + esc(partner.title || '') + '</p><p class="bn-note">' + esc(partner.note || '') + '</p><div class="bn-actions"><a class="bn-btn" href="' + esc(partner.url || '#') + '" target="_blank" rel="sponsored noopener">' + esc(partner.button || 'Детальніше') + '</a></div></div></aside></div>'
+    : '<div class="bn-wrap"><aside class="bn bn-ad bn-free" aria-label="Вільне рекламне місце"><div class="bn-pic"><svg viewBox="0 0 520 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g transform="rotate(-6 260 120)"><rect x="132" y="50" width="256" height="140" rx="16" fill="#23346b"/><rect x="154" y="74" width="110" height="14" rx="7" fill="#fff"/><rect x="154" y="98" width="82" height="10" rx="5" fill="#9fb0e0"/><rect x="154" y="140" width="76" height="28" rx="9" fill="#fbdf83"/><rect x="284" y="68" width="86" height="104" rx="11" fill="#3d56a6"/><circle cx="346" cy="93" r="9" fill="#fbdf83"/></g></svg></div><div class="bn-text"><div class="bn-top"><span>Рекламне місце вільне</span></div><p class="bn-title">Тут може бути ваша реклама</p><p class="bn-note">Її побачать ті, хто перевіряє графік світла</p><div class="bn-actions"><button class="bn-btn" type="button" data-open-ad-contact>Розмістити рекламу</button></div></div></aside></div>';
+  root.innerHTML = '<div class="bn-wrap"><aside class="bn bn-shop" aria-label="Реклама магазину YOUR HOME"><div class="bn-pic">' + shopImage + '</div><div class="bn-text"><div class="bn-top"><span>Реклама</span>' + shopBadge + '</div><p class="bn-title">' + esc(shop.title || '') + '</p><p class="bn-note">' + esc(shop.note || '') + '</p><div class="bn-actions"><a class="bn-btn" href="' + esc(shop.url || 'https://www.yh-ua.com') + '" target="_blank" rel="sponsored noopener">' + esc(shop.button || 'До каталогу') + '</a>' + shopPhone + '</div></div></aside></div>' + partnerOrFree;
+  root.querySelectorAll('[data-open-ad-contact]').forEach((button) => button.addEventListener('click', () => $('ad-contact-dialog')?.showModal()));
+}
 const adDialog = $('ad-contact-dialog');
-$('ad-slot-card')?.addEventListener('click', () => adDialog?.showModal());
 $('ad-contact-close')?.addEventListener('click', () => adDialog?.close());
 $('ad-contact-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -430,6 +466,7 @@ $('ad-contact-form')?.addEventListener('submit', (event) => {
   note.textContent = 'Дякуємо! Контактну форму підготовлено. Після підключення пошти заявка надсилатиметься власнику сервісу.';
   note.hidden = false;
 });
+renderBanners().catch((error) => console.warn('Banner config unavailable', error));
 
 loadSnapshot().then(() => {
   region.value = regions[0].label;

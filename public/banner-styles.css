@@ -1,0 +1,30 @@
+/* Перенесено дослівно з блоку «БАНЕРИ» у bannery.html. */
+.bn-wrap{container-type:inline-size}
+.bn{--bn-bg:#fff;--bn-ink:#1b2430;--bn-mute:#56616e;--bn-line:#d9dfde;--bn-btn:#23346b;--bn-btn-ink:#fff;
+  display:grid;grid-template-rows:150px auto;min-height:390px;box-sizing:border-box;overflow:hidden;border-radius:20px;border:1px solid var(--bn-line);background:var(--bn-bg);color:var(--bn-ink);font-family:Onest,system-ui,sans-serif;line-height:1.4}
+.bn *{box-sizing:border-box}
+.bn-shop{--bn-bg:#1b2a5c;--bn-ink:#fff;--bn-mute:#cbd4ec;--bn-line:#1b2a5c;--bn-btn:#fbdf83;--bn-btn-ink:#2a2208}
+[data-theme="dark"] .bn-ad{--bn-bg:#1b222d;--bn-ink:#e8ecf1;--bn-mute:#a6b0bd;--bn-line:#2e3846;--bn-btn:#fbdf83;--bn-btn-ink:#2a2208}
+[data-theme="dark"] .bn-shop{--bn-line:#3a4f92}
+.bn-text{padding:18px 20px 20px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;min-width:0}
+.bn-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--bn-mute)}
+.bn-badge{padding:3px 10px;border-radius:8px;background:var(--bn-btn);color:var(--bn-btn-ink);font-weight:600}
+.bn-badge:empty{display:none}
+.bn-title{margin:0;font-size:25px;font-weight:700;line-height:1.15;letter-spacing:-.015em;text-wrap:balance}
+.bn-note{margin:0;font-size:16px;color:var(--bn-mute);text-wrap:pretty}
+.bn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:6px}
+.bn-btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border:0;border-radius:12px;background:var(--bn-btn);color:var(--bn-btn-ink);font:600 16px/1.2 Onest,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+.bn-btn:hover{filter:brightness(1.08);color:var(--bn-btn-ink)}
+.bn-link{display:inline-flex;align-items:center;min-height:46px;color:var(--bn-ink);font-size:16px;font-weight:500;text-decoration:none;white-space:nowrap}
+.bn-link:hover{text-decoration:underline;color:var(--bn-ink)}
+.bn a:focus-visible,.bn button:focus-visible{outline:3px solid #7fa6ea;outline-offset:3px}
+.bn-pic{position:relative;min-height:0;overflow:hidden}
+.bn-pic>img,.bn-pic>svg{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
+.bn-free .bn-pic{background:#e4e9f2}
+[data-theme="dark"] .bn-free .bn-pic{background:#26303e}
+@container (min-width:640px){
+  .bn{grid-template-rows:none;grid-template-columns:minmax(0,1fr) 49%;min-height:228px}
+  .bn-text{padding:24px}
+  .bn-pic{order:2}
+}
+@container (min-width:960px){.bn{grid-template-columns:minmax(0,1fr) 44%}.bn-title{font-size:32px}.bn-text{padding:26px 36px}}
