@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Графіки погодинних відключень для Шепетівки">
+  <title>Графіки погодинних відключень · Шепетівка</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="На головну">СВІТЛО <span>ШЕПЕТІВКИ</span></a>
+    <span class="prototype-badge">ШЕПЕТІВКА</span>
+    </header>
+
+    <section class="hero" id="top">
+      <div class="eyebrow">Графіки погодинних відключень</div>
+      <h1>Перевірте свою адресу</h1>
+      <p class="hero-copy">Оберіть адресу, щоб побачити свою чергу та години відключень.</p>
+      <div class="status-note"><span class="status-dot"></span> Дані синхронізовані з офіційними джерелами.</div>
+    </section>
+
+    <section class="address-card" aria-labelledby="address-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="address-title">Для початку виберіть адресу</h2>
+        </div>
+        <span class="step-count">1 / 1</span>
+      </div>
+      <form id="address-form" novalidate>
+        <label>Область
+          <div class="combobox-wrap">
+            <input id="region" role="combobox" autocomplete="off" aria-controls="region-options" aria-expanded="false" placeholder="Введіть область" required>
+            <div class="suggestions" id="region-options" role="listbox"></div>
+          </div>
+        </label>
+        <label>Населений пункт
+          <div class="combobox-wrap">
+            <input id="settlement" role="combobox" autocomplete="off" aria-controls="settlement-options" aria-expanded="false" placeholder="Введіть місто" required>
+            <div class="suggestions" id="settlement-options" role="listbox"></div>
+          </div>
+        </label>
+        <label>Вулиця
+          <div class="combobox-wrap">
+            <input id="street" role="combobox" autocomplete="off" aria-controls="street-options" aria-expanded="false" placeholder="Введіть вулицю" required disabled>
+            <div class="suggestions" id="street-options" role="listbox"></div>
+          </div>
+        </label>
+        <label>Номер будинку
+          <div class="combobox-wrap">
+            <input id="house" role="combobox" autocomplete="off" aria-controls="house-options" aria-expanded="false" placeholder="Введіть номер" required disabled>
+            <div class="suggestions" id="house-options" role="listbox"></div>
+          </div>
+        </label>
+        <button class="primary-button" type="submit">Показати графік <span>↻</span></button>
+      </form>
+      <p class="form-error" id="form-error" role="alert" hidden>Оберіть вулицю та номер будинку.</p>
+    </section>
+
+    <section class="result-card" id="result" aria-live="polite" hidden>
+      <div class="result-topline">
+        <div>
+          <div class="eyebrow">Результат перевірки</div>
+          <h2 id="result-address"></h2>
+        </div>
+        <span class="freshness" id="freshness">Дані оновлено</span>
+      </div>
+      <div id="result-body"></div>
+      <div class="result-actions">
+        <button class="secondary-button" id="save-address" type="button">Зберегти адресу</button>
+        <button class="text-button" id="change-address" type="button">Змінити адресу</button>
+      </div>
+    </section>
+
+    <section class="saved-card" id="saved-card" hidden>
+      <div class="saved-icon">✓</div>
+      <div>
+        <div class="eyebrow">Адресу збережено</div>
+        <h2 id="saved-address"></h2>
+        <p>Наступного разу після входу вона відкриється автоматично.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>Інформаційний сервіс, не оператором електромережі.</span>
+      <span>Дані можуть змінюватися протягом дня.</span>
+    </footer>
+  </main>
+
+  <dialog id="save-dialog" aria-labelledby="dialog-title">
+    <form method="dialog" id="save-form">
+      <button class="close-button" type="button" id="close-save-dialog" aria-label="Закрити">×</button>
+      <div class="eyebrow">Збереження адреси</div>
+      <h2 id="dialog-title">Збережімо вашу адресу</h2>
+      <p>Введіть email, щоб зберегти адресу для наступного входу.</p>
+      <label>Email
+        <input id="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+      </label>
+      <div id="code-step" hidden>
+        <label>Код із листа
+          <input id="code" inputmode="numeric" pattern="[0-9]{6}" placeholder="123456" maxlength="6">
+        </label>
+        <p class="demo-note">У прототипі використайте будь-який 6-значний код.</p>
+      </div>
+      <p class="form-error" id="save-error" role="alert" hidden></p>
+      <button class="primary-button" id="save-submit" type="submit" value="default">Надіслати код</button>
+    </form>
+  </dialog>
+
+  <script src="app-static.js"></script>
+</body>
+</html>
