@@ -19,6 +19,19 @@ let selectedAddress = null;
 
 const regions = [{ value: 'khmelnytskyi', label: 'Хмельницька область' }];
 
+const themeToggle = $('theme-toggle');
+const themeStore = { get() { try { return localStorage.getItem('svitlo-theme'); } catch { return null; } }, set(value) { try { localStorage.setItem('svitlo-theme', value); } catch {} } };
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  if (themeToggle) themeToggle.textContent = theme === 'dark' ? 'Світла тема' : 'Темна тема';
+}
+setTheme(themeStore.get() || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeToggle?.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  setTheme(next);
+  themeStore.set(next);
+});
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
 }
