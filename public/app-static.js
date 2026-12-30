@@ -25,7 +25,7 @@ async function loadSnapshot() {
   snapshot = await response.json();
 }
 
-function setupCombobox(input, menu, getItems, onSelect) {
+function setupCombobox(input, menu, getItems, onSelect, allowFreeValue = false) {
   let requestId = 0;
   const render = async () => {
     const current = ++requestId;
@@ -35,10 +35,24 @@ function setupCombobox(input, menu, getItems, onSelect) {
     const items = source.filter((item) => item.label.toLocaleLowerCase('uk').includes(query));
     menu.replaceChildren();
     if (!items.length) {
-      const empty = document.createElement('div');
-      empty.className = 'empty-suggestion';
-      empty.textContent = 'Нічого не знайдено';
-      menu.append(empty);
+      if (allowFreeValue && input.value.trim()) {
+        const button = document.createElement('button');
+        button.className = 'suggestion manual-suggestion';
+        button.type = 'button';
+        button.textContent = `Показати номер «${input.value.trim()}»`;
+        button.addEventListener('click', () => {
+          const value = input.value.trim();
+          menu.classList.remove('open');
+          input.setAttribute('aria-expanded', 'false');
+          Promise.resolve(onSelect({ value, label: value, manual: true }));
+        });
+        menu.append(button);
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'empty-suggestion';
+        empty.textContent = 'Нічого не знайдено';
+        menu.append(empty);
+      }
     } else {
       items.forEach((item) => {
         const button = document.createElement('button');
@@ -114,14 +128,15 @@ function hourlyCells(schedule) {
     const kind = off ? 'off' : (maybe ? 'possible' : 'on');
     const label = `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
     const status = off ? 'Відключення' : (maybe ? 'Можливе відключення' : 'Є електроенергія');
-    return `<div class="hour-cell ${kind}" title="${esc(status)}"><span>${esc(label)}</span><strong>${esc(status)}</strong></div>`;
+    const icon = off ? '×' : (maybe ? '!' : '✓');
+    return `<div class="hour-cell ${kind}" aria-label="${esc(`${label}: ${status}`)}"><span class="hour-label">${esc(label)}</span><strong class="hour-icon" aria-hidden="true">${icon}</strong><span class="hour-status">${esc(status)}</span></div>`;
   }).join('');
 }
 
 function renderSchedule(queue) {
   const schedule = currentSchedule(queue);
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
-    ? `<div class="hourly-legend"><span><i class="legend-swatch on"></i>Є електроенергія</span><span><i class="legend-swatch off"></i>Відключення</span><span><i class="legend-swatch possible"></i>Можливе</span></div><div class="hourly-list">${hourlyCells(schedule)}</div>`
+    ? `<div class="hourly-legend"><span><i class="legend-swatch on"></i>Є електроенергія</span><span><i class="legend-swatch off"></i>Відключення</span><span><i class="legend-swatch possible"></i>Можливе</span></div><div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік, прокрутіть горизонтально на вузькому екрані"><div class="hourly-list">${hourlyCells(schedule)}</div></div>`
     : `<span class="schedule-empty">Графік ще не опубліковано</span>`;
   return `<div class="hourly-block"><div class="hourly-heading"><strong>Черга ${esc(queue)}</strong><span>погодинний графік</span></div>${content}</div>`;
 }
@@ -132,9 +147,10 @@ function renderResult(assignments, addressLabel) {
   $('freshness').textContent = fetched && !Number.isNaN(fetched.valueOf())
     ? `Дані оновлено ${new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(fetched)}`
     : 'Дані оновлено';
-  const queues = assignments.map((item) => `<div class="queue-item primary"><span class="queue-label">Черга</span><strong class="queue-number">${esc(item.queue)}</strong></div>`).join('');
+  const queues = assignments.map((item) => `<div class="queue-item primary"><div class="queue-topline"><span class="queue-label">Черга</span><span class="provider-source">${esc(item.operator || item.supplier_name || 'Надавач послуг')}</span></div><strong class="queue-number">${esc(item.queue)}</strong><span class="queue-provider">Надавач послуг: ${esc(item.operator || item.supplier_name || 'не вказаний')}</span></div>`).join('');
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
-  $('result-body').innerHTML = `<div class="queue-grid">${queues || '<div class="schedule-empty">Для цієї адреси чергу не знайдено</div>'}</div><div class="schedule-intro"><strong>Відключення на ${date}</strong></div>${assignments.map((item) => renderSchedule(item.queue)).join('')}`;
+  const missing = !assignments.length ? '<div class="address-warning"><strong>Чергу для цього номера не знайдено</strong><span>Номер показано, але офіційний оператор наразі не надав для нього прив’язку до черги. Дані не вигадуємо — перевірте оновлення пізніше.</span></div>' : '';
+  $('result-body').innerHTML = `${missing}<div class="queue-grid">${queues}</div>${assignments.length ? `<div class="schedule-intro"><strong>Погодинний графік на ${date}</strong><span>24 години</span></div>${assignments.map((item) => renderSchedule(item.queue)).join('')}` : ''}`;
 }
 
 async function showSelectedAddress(houseValue) {
@@ -173,7 +189,7 @@ setupCombobox(street, $('street-options'), streetItems, async (item) => {
   result.hidden = true;
 });
 
-setupCombobox(house, $('house-options'), houseItems, (item) => { house.value = item.label; showSelectedAddress(item.value); });
+setupCombobox(house, $('house-options'), houseItems, (item) => { house.value = item.label; showSelectedAddress(item.value); }, true);
 
 $('address-form').addEventListener('submit', (event) => {
   event.preventDefault();

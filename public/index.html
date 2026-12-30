@@ -68,17 +68,7 @@
       </div>
       <div id="result-body"></div>
       <div class="result-actions">
-        <button class="secondary-button" id="save-address" type="button">Зберегти адресу</button>
         <button class="text-button" id="change-address" type="button">Змінити адресу</button>
-      </div>
-    </section>
-
-    <section class="saved-card" id="saved-card" hidden>
-      <div class="saved-icon">✓</div>
-      <div>
-        <div class="eyebrow">Адресу збережено</div>
-        <h2 id="saved-address"></h2>
-        <p>Наступного разу після входу вона відкриється автоматично.</p>
       </div>
     </section>
 
@@ -87,26 +77,6 @@
       <span>Дані можуть змінюватися протягом дня.</span>
     </footer>
   </main>
-
-  <dialog id="save-dialog" aria-labelledby="dialog-title">
-    <form method="dialog" id="save-form">
-      <button class="close-button" type="button" id="close-save-dialog" aria-label="Закрити">×</button>
-      <div class="eyebrow">Збереження адреси</div>
-      <h2 id="dialog-title">Збережімо вашу адресу</h2>
-      <p>Введіть email, щоб зберегти адресу для наступного входу.</p>
-      <label>Email
-        <input id="email" type="email" autocomplete="email" placeholder="you@example.com" required>
-      </label>
-      <div id="code-step" hidden>
-        <label>Код із листа
-          <input id="code" inputmode="numeric" pattern="[0-9]{6}" placeholder="123456" maxlength="6">
-        </label>
-        <p class="demo-note">У прототипі використайте будь-який 6-значний код.</p>
-      </div>
-      <p class="form-error" id="save-error" role="alert" hidden></p>
-      <button class="primary-button" id="save-submit" type="submit" value="default">Надіслати код</button>
-    </form>
-  </dialog>
 
   <script src="app-static.js"></script>
 </body>
