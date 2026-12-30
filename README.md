@@ -11,13 +11,15 @@
 
 Секрети та API-ключі не потрібні відвідувачам і не зберігаються в репозиторії.
 
-## Cloudflare Pages
+## Cloudflare Workers
 
-Підключити репозиторій `104kgtoxic/svitlo`.
+Підключити репозиторій `104kgtoxic/svitlo` як Worker.
 
 - Production branch: `main`
 - Build command: залишити порожнім
-- Build output directory: `public`
+- Deploy command: `npx wrangler deploy`
+- Path: `/`
+- Cloudflare Access: вимкнено
 
 ## Локальна перевірка
 
