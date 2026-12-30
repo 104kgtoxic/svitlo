@@ -309,3 +309,16 @@ dialog label { color:var(--muted); }
  .status-hero { align-items:flex-start; flex-direction:column; padding:18px; }
  .status-hero strong { font-size:31px; } .status-next b { font-size:16px; }
 }
+
+/* Hour cells match the supplied template: horizontal header, state icon below. */
+.hour-cell { align-items:stretch; justify-content:space-between; min-height:70px; padding:0; }
+.hour-label { align-items:center; background:var(--head); display:flex; height:29px; justify-content:center; transform:none; white-space:nowrap; writing-mode:initial; width:100%; font-size:11px; font-weight:500; }
+.hour-icon { align-self:center; margin:5px 0 2px; }
+.hour-status { display:none; }
+.hour-cell.on .hour-icon { border-color:var(--ink); }
+.hour-cell.off .hour-icon { border-color:#fff; }
+@media (max-width:639.98px) {
+  .hour-cell { min-height:70px; padding:0; }
+  .hour-label { font-size:10px; writing-mode:initial; transform:none; height:27px; }
+  .hour-icon { margin-top:5px; }
+}

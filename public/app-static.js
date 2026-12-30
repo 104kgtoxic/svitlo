@@ -259,16 +259,18 @@ function hourlyCells(schedule) {
     const off = values[hour] === 1 || values[hour] === 2 || values[hour] === 3;
     const maybe = !off && (possible[hour] === 1 || possible[hour] === 2 || possible[hour] === 3);
     const kind = off ? 'off' : (maybe ? 'possible' : 'on');
-    const label = `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
+    const label = String(hour).padStart(2, '0') + ':00–' + String((hour + 1) % 24).padStart(2, '0') + ':00';
+    const compactLabel = String(hour).padStart(2, '0') + '–' + String((hour + 1) % 24).padStart(2, '0');
     const status = off ? 'Відключення' : (maybe ? 'Можливе відключення' : 'Є електроенергія');
     const icon = off ? '×' : (maybe ? '!' : '✓');
-    return `<div class="hour-cell ${kind}" aria-label="${esc(`${label}: ${status}`)}"><span class="hour-label">${esc(label)}</span><strong class="hour-icon" aria-hidden="true">${icon}</strong><span class="hour-status">${esc(status)}</span></div>`;
+    return '<div class="hour-cell ' + kind + '" aria-label="' + esc(label + ': ' + status) + '"><span class="hour-label">' + esc(compactLabel) + '</span><strong class="hour-icon" aria-hidden="true">' + icon + '</strong><span class="hour-status">' + esc(status) + '</span></div>';
   }).join('');
 }
 
 function renderSchedule(queue, assignment) {
   const schedule = assignment?.uzSchedule || currentSchedule(queue);
   const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  const updated = snapshot?.fetched_at ? new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(new Date(snapshot.fetched_at)) : '—';
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
     ? '<div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік"><div class="hourly-list">' + hourlyCells(schedule) + '</div></div>' +
       '<div class="hourly-legend"><span><i class="legend-swatch now"></i>Поточна година</span><span><i class="legend-swatch off"></i>Світла немає</span><span><i class="legend-swatch possible"></i>Можливе відключення</span></div>' +
