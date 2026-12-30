@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const DATA_URL = 'data/hoe-shepetivka.json';
 const UZ_API = 'https://energy.uz.gov.ua/api/outages';
 const UZ_REGION_ID = 12;
+const SYNC_URL = 'https://svitlo-sync.toxicz1993.workers.dev';
 const region = $('region');
 const settlement = $('settlement');
 const street = $('street');
@@ -40,6 +41,21 @@ async function loadSnapshot() {
   const response = await fetch(`${DATA_URL}?v=${Date.now()}`, { cache: 'no-store' });
   if (!response.ok) throw new Error(`data HTTP ${response.status}`);
   snapshot = await response.json();
+  await loadSchedules();
+}
+
+// Свіжі графіки обленерго: невеликий файл, який Cloudflare оновлює за розкладом.
+async function loadSchedules() {
+  try {
+    const response = await fetch(SYNC_URL + '/schedules.json', { cache: 'no-store' });
+    if (!response.ok) throw new Error('schedules HTTP ' + response.status);
+    const live = await response.json();
+    if (!live.checked_at) return;
+    snapshot.schedules = live.schedules;
+    snapshot.fetched_at = live.checked_at;
+  } catch (error) {
+    console.warn('Live schedules unavailable', error);
+  }
 }
 
 function kyivDateParts(offsetDays = 0) {
@@ -60,9 +76,15 @@ function kyivClock() {
 
 async function uzGet(path, params) {
   const query = new URLSearchParams(params);
-  const response = await fetch(`${UZ_API}/${path}?${query.toString()}`, { headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(`UZ API HTTP ${response.status}`);
-  return response.json();
+  let lastError;
+  for (const base of [UZ_API, SYNC_URL + '/uz']) {
+    try {
+      const response = await fetch(base + '/' + path + '?' + query.toString(), { headers: { Accept: 'application/json' } });
+      if (!response.ok) throw new Error('UZ API HTTP ' + response.status);
+      return await response.json();
+    } catch (error) { lastError = error; }
+  }
+  throw lastError;
 }
 
 function uzCityName(label) {
@@ -126,18 +148,17 @@ async function loadUzHouses(streetMeta) {
 
 function uzScheduleForToday(queue) {
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const intervals = queue?.schedule?.[dayNames[new Date().getDay()]] || [];
-  const values = Array.from({ length: 24 }, () => 0);
+  const intervals = queue?.schedule?.[dayNames[new Date(kyivDateParts() + 'T12:00:00Z').getUTCDay()]] || [];
+  const slots = Array.from({ length: 48 }, () => 0);
   intervals.forEach((interval) => {
     const match = String(interval).match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
     if (!match) return;
-    const start = Number(match[1]) + Number(match[2]) / 60;
-    const end = Number(match[3]) + Number(match[4]) / 60;
-    for (let hour = 0; hour < 24; hour += 1) {
-      if (start < hour + 1 && end > hour) values[hour] = 1;
-    }
+    const start = Math.floor(Number(match[1]) * 2 + Number(match[2]) / 30);
+    let end = Math.ceil(Number(match[3]) * 2 + Number(match[4]) / 30);
+    if (end <= start) end = 48; // 20:30–00:00
+    for (let slot = start; slot < Math.min(end, 48); slot += 1) slots[slot] = 1;
   });
-  return { today: values, today_possible: [], intervals: intervals.map((value) => ({ label: value })), source: 'energy.uz.gov.ua' };
+  return { slots, today: Array.from({ length: 24 }, (_, hour) => (slots[hour * 2] || slots[hour * 2 + 1] ? 1 : 0)), today_possible: [], intervals: intervals.map((value) => ({ label: value })), source: 'energy.uz.gov.ua' };
 }
 
 async function findUzAssignments(streetMeta, houseValue) {
@@ -277,18 +298,31 @@ function buildIntervals(values, possible) {
   return intervals.map(({ kind, start, end }) => ({ kind, start: `${String(start).padStart(2, '0')}:00`, end: `${String(end % 24).padStart(2, '0')}:00` }));
 }
 
+// 48 проміжків по 30 хвилин: 1 = світла немає
+function scheduleSlots(schedule) {
+  if (Array.isArray(schedule?.slots) && schedule.slots.length === 48) return schedule.slots.map((value) => (value ? 1 : 0));
+  const hours = Array.isArray(schedule?.today) ? schedule.today : [];
+  return Array.from({ length: 48 }, (_, slot) => ([1, 2, 3].includes(hours[Math.floor(slot / 2)]) ? 1 : 0));
+}
+
+function slotLabel(slot) {
+  return String(Math.floor(slot / 2)).padStart(2, '0') + (slot % 2 ? ':30' : ':00');
+}
+
 function hourlyCells(schedule) {
-  const values = Array.isArray(schedule?.today) ? schedule.today : [];
+  const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule?.today_possible) ? schedule.today_possible : [];
   return Array.from({ length: 24 }, (_, hour) => {
-    const off = values[hour] === 1 || values[hour] === 2 || values[hour] === 3;
+    const first = slots[hour * 2] === 1;
+    const second = slots[hour * 2 + 1] === 1;
+    const off = first || second;
     const maybe = !off && (possible[hour] === 1 || possible[hour] === 2 || possible[hour] === 3);
-    const kind = off ? 'off' : (maybe ? 'possible' : 'on');
+    const kind = off ? (first && second ? 'off' : (first ? 'half half-first' : 'half half-second')) : (maybe ? 'possible' : 'on');
     const label = String(hour).padStart(2, '0') + ':00–' + String((hour + 1) % 24).padStart(2, '0') + ':00';
     const compactLabel = String(hour).padStart(2, '0') + '–' + String((hour + 1) % 24).padStart(2, '0');
-    const status = off ? 'Відключення' : (maybe ? 'Можливе відключення' : 'Є електроенергія');
+    const status = off ? (first && second ? 'Відключення' : (first ? 'Відключення до ' + slotLabel(hour * 2 + 1) : 'Відключення з ' + slotLabel(hour * 2 + 1))) : (maybe ? 'Можливе відключення' : 'Є електроенергія');
     const icon = off ? '×' : (maybe ? '!' : '✓');
-    const isNow = hour === new Date().getHours();
+    const isNow = hour === Number(kyivClock().hour);
     return '<div class="hour-cell ' + kind + (isNow ? ' now' : '') + '" aria-label="' + esc(label + ': ' + status) + '"><span class="hour-label">' + esc(compactLabel) + '</span><strong class="hour-icon" aria-hidden="true">' + icon + '</strong><span class="hour-status">' + esc(status) + '</span></div>';
   }).join('');
 }
@@ -313,15 +347,12 @@ function renderSchedule(queue, assignment) {
 }
 
 function scheduleSummary(schedule) {
-  const values = Array.isArray(schedule?.today) ? schedule.today : [];
   const ranges = [];
   let start = null;
-  values.forEach((value, hour) => {
-    const off = value === 1 || value === 2 || value === 3;
-    if (off && start === null) start = hour;
-    if ((!off || hour === values.length - 1) && start !== null) {
-      const end = off && hour === values.length - 1 ? hour + 1 : hour;
-      ranges.push(String(start).padStart(2, '0') + ':00–' + String(end % 24).padStart(2, '0') + ':00');
+  scheduleSlots(schedule).concat([0]).forEach((value, slot) => {
+    if (value && start === null) start = slot;
+    if (!value && start !== null) {
+      ranges.push(slotLabel(start) + '–' + slotLabel(slot));
       start = null;
     }
   });
@@ -354,17 +385,17 @@ function renderStatusHero(assignments) {
   const item = assignments[0];
   const schedule = item?.uzSchedule || currentSchedule(item?.queue);
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) return '';
-  const now = new Date();
   const clock = kyivClock();
-  const hour = Number(clock.hour);
-  const value = schedule.today[hour];
-  const off = value === 1 || value === 2 || value === 3;
+  const slots = scheduleSlots(schedule);
+  const minuteOfDay = Number(clock.hour) * 60 + Number(clock.minute);
+  const current = Math.floor(minuteOfDay / 30);
+  const off = slots[current] === 1;
   const label = off ? 'Світла немає' : 'Світло є';
-  let next = hour + 1;
-  while (next < 24 && ((schedule.today[next] === 1 || schedule.today[next] === 2 || schedule.today[next] === 3) === off)) next += 1;
-  const nextText = next < 24 ? (off ? 'Увімкнуть о ' : 'Вимкнуть о ') + String(next).padStart(2, '0') + ':00' : 'До кінця дня';
-  const minutesLeft = next < 24 ? Math.max(0, next * 60 - (Number(clock.hour) * 60 + Number(clock.minute))) : 0;
-  const left = next < 24
+  let next = current + 1;
+  while (next < 48 && (slots[next] === 1) === off) next += 1;
+  const nextText = next < 48 ? (off ? 'Увімкнуть о ' : 'Вимкнуть о ') + slotLabel(next) : 'До кінця дня';
+  const minutesLeft = next < 48 ? Math.max(0, next * 30 - minuteOfDay) : 0;
+  const left = next < 48
     ? 'через ' + (minutesLeft >= 60 ? Math.floor(minutesLeft / 60) + ' год' + (minutesLeft % 60 ? ' ' + (minutesLeft % 60) + ' хв' : '') : minutesLeft + ' хв')
     : 'змін більше немає';
   return '<section class="status-hero ' + (off ? 'is-off' : '') + '" aria-live="polite"><div><small>Зараз ' + clock.hour + ':' + clock.minute + '</small><strong>' + label + '</strong></div><div class="status-next"><b>' + nextText + '</b><span>' + left + '</span></div></section>';
@@ -412,7 +443,7 @@ async function refreshLiveData() {
   if (refreshInFlight) return;
   refreshInFlight = true;
   try {
-    await loadSnapshot();
+    if (!snapshot) await loadSnapshot(); else await loadSchedules();
     if (!selectedAddress || !selectedStreet || !house.value) return;
     const addressLabel = selectedAddress.label;
     const assignments = [...(snapshot?.assignments?.[`${selectedStreet}|${house.value}`] || [])];

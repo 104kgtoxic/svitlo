@@ -350,3 +350,10 @@ dialog label { color:var(--muted); }
   .hour-cell { min-height:70px; }
   .hour-label { flex-basis:27px; font-size:10px; writing-mode:initial!important; transform:none!important; }
 }
+
+/* Пів години без світла: зафарбована половина клітинки */
+.hour-cell.half { background:linear-gradient(90deg,var(--blue) 50%,var(--card) 50%); }
+.hour-cell.half-second { background:linear-gradient(90deg,var(--card) 50%,var(--blue) 50%); }
+.hour-cell.half .hour-icon { align-self:flex-start; border-color:#fff; color:#fff; margin-left:calc(25% - 11px); }
+.hour-cell.half-second .hour-icon { margin-left:calc(75% - 11px); }
+.hour-cell.half:not(.now) .hour-label { background:var(--card); }
