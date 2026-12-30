@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const DATA_URL = 'data/hoe-shepetivka.json';
+const UZ_API = 'https://energy.uz.gov.ua/api/outages';
+const UZ_REGION_ID = 12;
 const region = $('region');
 const settlement = $('settlement');
 const street = $('street');
@@ -9,8 +11,10 @@ let snapshot = null;
 let selectedSettlement = null;
 let selectedStreet = null;
 let selectedStreetLabel = '';
+let selectedStreetMeta = null;
 let liveStreets = [];
 let liveHouses = [];
+let uzStreetCatalog = [];
 let selectedAddress = null;
 
 const regions = [{ value: 'khmelnytskyi', label: 'Хмельницька область' }];
@@ -23,6 +27,95 @@ async function loadSnapshot() {
   const response = await fetch(`${DATA_URL}?v=${Date.now()}`, { cache: 'no-store' });
   if (!response.ok) throw new Error(`data HTTP ${response.status}`);
   snapshot = await response.json();
+}
+
+async function uzGet(path, params) {
+  const query = new URLSearchParams(params);
+  const response = await fetch(`${UZ_API}/${path}?${query.toString()}`, { headers: { Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`UZ API HTTP ${response.status}`);
+  return response.json();
+}
+
+function uzCityName(label) {
+  const clean = String(label || '').replace(/^(м\.|с\.|смт|с-ще)\s*/i, '').trim();
+  return `м. ${clean}`;
+}
+
+function normalizedStreetLabel(label) {
+  return String(label || '').replace(/^(вул\.|вулиця)\s*/i, '').trim().toLocaleLowerCase('uk');
+}
+
+async function loadUzStreetsForSettlement(item) {
+  try {
+    const city = uzCityName(item.label);
+    const names = await uzGet('streets', { region_id: UZ_REGION_ID, city });
+    if (!Array.isArray(names)) return [];
+    return names.map((label) => ({
+      value: `uz:${city}:${label}`,
+      label,
+      uz: true,
+      uzCity: city,
+      uzStreet: label,
+    }));
+  } catch (error) {
+    console.warn('UZ streets unavailable', error);
+    return [];
+  }
+}
+
+async function loadUzHouses(streetMeta) {
+  if (!streetMeta?.uzCity || !streetMeta?.uzStreet) return [];
+  try {
+    const houses = await uzGet('houses', {
+      region_id: UZ_REGION_ID,
+      city: streetMeta.uzCity,
+      street: streetMeta.uzStreet,
+    });
+    return Array.isArray(houses) ? houses.map((value) => ({ value, label: value, uz: true })) : [];
+  } catch (error) {
+    console.warn('UZ houses unavailable', error);
+    return [];
+  }
+}
+
+function uzScheduleForToday(queue) {
+  const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const intervals = queue?.schedule?.[dayNames[new Date().getDay()]] || [];
+  const values = Array.from({ length: 24 }, () => 0);
+  intervals.forEach((interval) => {
+    const match = String(interval).match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
+    if (!match) return;
+    const start = Number(match[1]) + Number(match[2]) / 60;
+    const end = Number(match[3]) + Number(match[4]) / 60;
+    for (let hour = 0; hour < 24; hour += 1) {
+      if (start < hour + 1 && end > hour) values[hour] = 1;
+    }
+  });
+  return { today: values, today_possible: [], intervals: intervals.map((value) => ({ label: value })), source: 'energy.uz.gov.ua' };
+}
+
+async function findUzAssignments(streetMeta, houseValue) {
+  if (!streetMeta?.uzCity || !streetMeta?.uzStreet || !houseValue) return [];
+  try {
+    const data = await uzGet('search', {
+      region_id: UZ_REGION_ID,
+      city: streetMeta.uzCity,
+      street: streetMeta.uzStreet,
+      house: houseValue,
+    });
+    if (!Array.isArray(data?.queues)) return [];
+    return data.queues.map((queue) => ({
+      operator: 'АТ «Укрзалізниця»',
+      supplier_name: 'АТ «Укрзалізниця»',
+      supplier_slug: 'ukrzaliznytsia',
+      queue: queue.number,
+      source: 'energy.uz.gov.ua',
+      uzSchedule: uzScheduleForToday(queue),
+    }));
+  } catch (error) {
+    console.warn('UZ address lookup unavailable', error);
+    return [];
+  }
 }
 
 function setupCombobox(input, menu, getItems, onSelect, allowFreeValue = false) {
@@ -133,8 +226,8 @@ function hourlyCells(schedule) {
   }).join('');
 }
 
-function renderSchedule(queue) {
-  const schedule = currentSchedule(queue);
+function renderSchedule(queue, assignment) {
+  const schedule = assignment?.uzSchedule || currentSchedule(queue);
   const content = schedule && Array.isArray(schedule.today) && schedule.today.length
     ? `<div class="hourly-legend"><span><i class="legend-swatch on"></i>Є електроенергія</span><span><i class="legend-swatch off"></i>Відключення</span><span><i class="legend-swatch possible"></i>Можливе</span></div><div class="hourly-scroll" tabindex="0" aria-label="Погодинний графік, прокрутіть горизонтально на вузькому екрані"><div class="hourly-list">${hourlyCells(schedule)}</div></div>`
     : `<span class="schedule-empty">Графік ще не опубліковано</span>`;
@@ -167,7 +260,7 @@ function renderProviderGroup(group, index, date) {
     <div class="provider-panel-body" id="${panelId}" ${index === 0 ? '' : 'hidden'}>
       <div class="queue-grid">${queues}</div>
       <div class="schedule-intro"><strong>Погодинний графік на ${date}</strong><span>24 години</span></div>
-      ${items.map((item) => renderSchedule(item.queue)).join('')}
+      ${items.map((item) => renderSchedule(item.queue, item)).join('')}
     </div>
   </section>`;
 }
@@ -198,7 +291,11 @@ async function showSelectedAddress(houseValue) {
   $('form-error').hidden = true;
   const addressLabel = `${selectedSettlement.label}, ${selectedStreetLabel}, ${houseValue}`;
   selectedAddress = { settlement: selectedSettlement.katottg, street: selectedStreet, house: houseValue, label: addressLabel };
-  const assignments = snapshot?.assignments?.[`${selectedStreet}|${houseValue}`] || [];
+  const assignments = [...(snapshot?.assignments?.[`${selectedStreet}|${houseValue}`] || [])];
+  const uzAssignments = await findUzAssignments(selectedStreetMeta, houseValue);
+  uzAssignments.forEach((item) => {
+    if (!assignments.some((existing) => existing.supplier_slug === item.supplier_slug && existing.queue === item.queue)) assignments.push(item);
+  });
   renderResult(assignments, addressLabel);
   result.hidden = false;
   result.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -215,7 +312,15 @@ setupCombobox(region, $('region-options'), async (query) => regions.filter((item
 setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlements || [], async (item) => {
   selectedSettlement = item;
   liveStreets = (snapshot?.streets || []).filter((streetItem) => streetItem.settlement === item.value);
+  uzStreetCatalog = await loadUzStreetsForSettlement(item);
+  const byName = new Map(liveStreets.map((streetItem) => [normalizedStreetLabel(streetItem.label), streetItem]));
+  uzStreetCatalog.forEach((uzItem) => {
+    const existing = byName.get(normalizedStreetLabel(uzItem.label));
+    if (existing) existing.uzCity = uzItem.uzCity, existing.uzStreet = uzItem.uzStreet, existing.uz = true;
+    else liveStreets.push(uzItem);
+  });
   selectedStreet = null;
+  selectedStreetMeta = null;
   resetInput(street, $('street-options'), 'Введіть вулицю', false);
   resetInput(house, $('house-options'), 'Спочатку оберіть вулицю', true);
   result.hidden = true;
@@ -224,7 +329,11 @@ setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlem
 setupCombobox(street, $('street-options'), streetItems, async (item) => {
   selectedStreet = item.value;
   selectedStreetLabel = item.label;
+  selectedStreetMeta = item.uz ? item : uzStreetCatalog.find((uzItem) => normalizedStreetLabel(uzItem.label) === normalizedStreetLabel(item.label)) || null;
   liveHouses = (snapshot?.houses?.[selectedStreet] || []).map((value) => ({ value, label: value }));
+  const uzHouses = await loadUzHouses(selectedStreetMeta);
+  const knownHouses = new Set(liveHouses.map((houseItem) => houseItem.value));
+  uzHouses.forEach((houseItem) => { if (!knownHouses.has(houseItem.value)) liveHouses.push(houseItem); });
   resetInput(house, $('house-options'), 'Введіть номер', false);
   result.hidden = true;
 });
