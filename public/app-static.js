@@ -105,13 +105,25 @@ function buildIntervals(values, possible) {
   return intervals.map(({ kind, start, end }) => ({ kind, start: `${String(start).padStart(2, '0')}:00`, end: `${String(end % 24).padStart(2, '0')}:00` }));
 }
 
+function hourlyCells(schedule) {
+  const values = Array.isArray(schedule?.today) ? schedule.today : [];
+  const possible = Array.isArray(schedule?.today_possible) ? schedule.today_possible : [];
+  return Array.from({ length: 24 }, (_, hour) => {
+    const off = values[hour] === 1 || values[hour] === 2 || values[hour] === 3;
+    const maybe = !off && (possible[hour] === 1 || possible[hour] === 2 || possible[hour] === 3);
+    const kind = off ? 'off' : (maybe ? 'possible' : 'on');
+    const label = `${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00`;
+    const status = off ? 'Відключення' : (maybe ? 'Можливе відключення' : 'Є електроенергія');
+    return `<div class="hour-cell ${kind}" title="${esc(status)}"><span>${esc(label)}</span><strong>${esc(status)}</strong></div>`;
+  }).join('');
+}
+
 function renderSchedule(queue) {
   const schedule = currentSchedule(queue);
-  const intervals = schedule?.intervals || buildIntervals(schedule?.today, schedule?.today_possible);
-  const content = intervals.length
-    ? intervals.map((item) => `<span class="time-pill ${esc(item.kind || 'off')}">${esc(item.start)}–${esc(item.end)}</span>`).join('')
-    : `<span class="schedule-empty">${schedule ? 'Відключень за графіком немає' : 'Графік ще не опубліковано'}</span>`;
-  return `<div class="hourly-block"><div class="hourly-heading"><strong>Черга ${esc(queue)}</strong></div><div class="interval-list">${content}</div></div>`;
+  const content = schedule && Array.isArray(schedule.today) && schedule.today.length
+    ? `<div class="hourly-legend"><span><i class="legend-swatch on"></i>Є електроенергія</span><span><i class="legend-swatch off"></i>Відключення</span><span><i class="legend-swatch possible"></i>Можливе</span></div><div class="hourly-list">${hourlyCells(schedule)}</div>`
+    : `<span class="schedule-empty">Графік ще не опубліковано</span>`;
+  return `<div class="hourly-block"><div class="hourly-heading"><strong>Черга ${esc(queue)}</strong><span>погодинний графік</span></div>${content}</div>`;
 }
 
 function renderResult(assignments, addressLabel) {
