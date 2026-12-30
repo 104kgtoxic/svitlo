@@ -322,3 +322,9 @@ dialog label { color:var(--muted); }
   .hour-label { font-size:10px; writing-mode:initial; transform:none; height:27px; }
   .hour-icon { margin-top:5px; }
 }
+
+.ad-visual { border-radius:14px; flex:0 0 250px; height:96px; overflow:hidden; }
+.ad-visual img { display:block; height:100%; object-fit:cover; object-position:left center; width:100%; }
+@media (max-width:639.98px) {
+  .ad-visual { flex-basis:86px; height:64px; }
+}
