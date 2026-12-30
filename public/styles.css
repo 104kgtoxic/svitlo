@@ -278,6 +278,7 @@ footer { border-top: 1px solid var(--line); padding-top: 22px; }
 .hour-cell:last-child { border-right:0; }
 .hour-cell.on { background:var(--card); color:var(--ink); }
 .hour-cell.off { background:var(--blue); color:#fff; }
+.hour-cell.off .hour-label { background:var(--blue); color:#fff; }
 .hour-cell.possible { background:repeating-linear-gradient(135deg,var(--card) 0 6px,#d3d9e6 6px 9px); }
 .hourly-legend { margin:12px 0 10px; }
 .legend-swatch.now { background:var(--gold); }
