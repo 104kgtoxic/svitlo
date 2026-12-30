@@ -42,6 +42,22 @@ async function loadSnapshot() {
   snapshot = await response.json();
 }
 
+function kyivDateParts(offsetDays = 0) {
+  const date = new Date(Date.now() + offsetDays * 86400000);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function kyivClock() {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  return Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+}
+
 async function uzGet(path, params) {
   const query = new URLSearchParams(params);
   const response = await fetch(`${UZ_API}/${path}?${query.toString()}`, { headers: { Accept: 'application/json' } });
@@ -229,8 +245,7 @@ function houseItems(query) {
 }
 
 function currentSchedule(queue) {
-  const day = new Date().toISOString().slice(0, 10);
-  return snapshot?.schedules?.[`${day}|${queue}`] || null;
+  return snapshot?.schedules?.[`${kyivDateParts()}|${queue}`] || null;
 }
 
 function tomorrowSchedule(queue, assignment) {
@@ -281,7 +296,7 @@ function hourlyCells(schedule) {
 function renderSchedule(queue, assignment) {
   const schedule = assignment?.uzSchedule || currentSchedule(queue);
   const tomorrow = tomorrowSchedule(queue, assignment);
-  const date = new Intl.DateTimeFormat('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
   const updatedDate = snapshot?.fetched_at ? new Date(snapshot.fetched_at) : new Date();
   const hasSourceTimestamp = !Number.isNaN(updatedDate.valueOf());
   const updated = new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit' }).format(hasSourceTimestamp ? updatedDate : new Date());
@@ -340,18 +355,19 @@ function renderStatusHero(assignments) {
   const schedule = item?.uzSchedule || currentSchedule(item?.queue);
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) return '';
   const now = new Date();
-  const hour = now.getHours();
+  const clock = kyivClock();
+  const hour = Number(clock.hour);
   const value = schedule.today[hour];
   const off = value === 1 || value === 2 || value === 3;
   const label = off ? 'Світла немає' : 'Світло є';
   let next = hour + 1;
   while (next < 24 && ((schedule.today[next] === 1 || schedule.today[next] === 2 || schedule.today[next] === 3) === off)) next += 1;
   const nextText = next < 24 ? (off ? 'Увімкнуть о ' : 'Вимкнуть о ') + String(next).padStart(2, '0') + ':00' : 'До кінця дня';
-  const minutesLeft = next < 24 ? Math.max(0, next * 60 - (now.getHours() * 60 + now.getMinutes())) : 0;
+  const minutesLeft = next < 24 ? Math.max(0, next * 60 - (Number(clock.hour) * 60 + Number(clock.minute))) : 0;
   const left = next < 24
     ? 'через ' + (minutesLeft >= 60 ? Math.floor(minutesLeft / 60) + ' год' + (minutesLeft % 60 ? ' ' + (minutesLeft % 60) + ' хв' : '') : minutesLeft + ' хв')
     : 'змін більше немає';
-  return '<section class="status-hero ' + (off ? 'is-off' : '') + '" aria-live="polite"><div><small>Зараз ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + '</small><strong>' + label + '</strong></div><div class="status-next"><b>' + nextText + '</b><span>' + left + '</span></div></section>';
+  return '<section class="status-hero ' + (off ? 'is-off' : '') + '" aria-live="polite"><div><small>Зараз ' + clock.hour + ':' + clock.minute + '</small><strong>' + label + '</strong></div><div class="status-next"><b>' + nextText + '</b><span>' + left + '</span></div></section>';
 }
 
 function renderResult(assignments, addressLabel) {
@@ -389,6 +405,27 @@ async function showSelectedAddress(houseValue) {
   renderResult(assignments, addressLabel);
   result.hidden = false;
   result.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+let refreshInFlight = false;
+async function refreshLiveData() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
+  try {
+    await loadSnapshot();
+    if (!selectedAddress || !selectedStreet || !house.value) return;
+    const addressLabel = selectedAddress.label;
+    const assignments = [...(snapshot?.assignments?.[`${selectedStreet}|${house.value}`] || [])];
+    const uzAssignments = await findUzAssignments(selectedStreetMeta, house.value);
+    uzAssignments.forEach((item) => {
+      if (!assignments.some((existing) => existing.supplier_slug === item.supplier_slug && existing.queue === item.queue)) assignments.push(item);
+    });
+    renderResult(assignments, addressLabel);
+  } catch (error) {
+    console.warn('Automatic outage refresh unavailable', error);
+  } finally {
+    refreshInFlight = false;
+  }
 }
 
 setupCombobox(region, $('region-options'), async (query) => regions.filter((item) => item.label.toLocaleLowerCase('uk').includes(query)), async (item) => {
@@ -492,4 +529,10 @@ loadSnapshot().then(() => {
 }).catch(() => {
   $('form-error').textContent = 'Дані тимчасово недоступні. Спробуйте оновити сторінку.';
   $('form-error').hidden = false;
+});
+
+// Keep an already-open page current without a full reload.
+setInterval(refreshLiveData, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshLiveData();
 });

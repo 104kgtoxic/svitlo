@@ -16,6 +16,7 @@ import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 
 BASE = "https://hoe.com.ua"
 QUEUE_PAGE = f"{BASE}/page/pogodinni-vidkljuchennja"
@@ -28,8 +29,17 @@ NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 
 def get(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "ShepetivkaOutagesPrototype/1.0", "Accept": "text/html,*/*"})
-    with urllib.request.urlopen(req, timeout=20) as response:
-        return response.read()
+    last_error = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as response:
+                return response.read()
+        except Exception as exc:
+            last_error = exc
+            if attempt < 2:
+                import time
+                time.sleep(2 ** attempt)
+    raise RuntimeError(f"GET failed after 3 attempts: {url}: {last_error}")
 
 
 def clean(text: str) -> str:
@@ -189,7 +199,7 @@ def parse_schedules(news: str, now: date) -> dict[str, dict]:
 
 
 def main() -> int:
-    now = datetime.now().date()
+    now = datetime.now(ZoneInfo("Europe/Kyiv")).date()
     queue_page = get(QUEUE_PAGE).decode("utf-8", "replace")
     settlements, streets, houses, assignments, settlement_streets = parse_queues(queue_page)
     schedules = parse_schedules(get(NEWS_PAGE).decode("utf-8", "replace"), now)
