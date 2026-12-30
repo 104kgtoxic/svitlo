@@ -45,6 +45,23 @@ function normalizedStreetLabel(label) {
   return String(label || '').replace(/^(вул\.|вулиця)\s*/i, '').trim().toLocaleLowerCase('uk');
 }
 
+function compareHouseLabels(left, right) {
+  const split = (value) => String(value || '').toLocaleUpperCase('uk').replace(/\s+/g, '').split('/').map((part) => {
+    const match = part.match(/^(\d+)(.*)$/);
+    return { number: match ? Number(match[1]) : Number.POSITIVE_INFINITY, suffix: match ? match[2] : part };
+  });
+  const a = split(left);
+  const b = split(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const aa = a[index] || { number: -1, suffix: '' };
+    const bb = b[index] || { number: -1, suffix: '' };
+    if (aa.number !== bb.number) return aa.number - bb.number;
+    const suffixOrder = aa.suffix.localeCompare(bb.suffix, 'uk', { numeric: true, sensitivity: 'base' });
+    if (suffixOrder) return suffixOrder;
+  }
+  return String(left).localeCompare(String(right), 'uk', { numeric: true, sensitivity: 'base' });
+}
+
 async function loadUzStreetsForSettlement(item) {
   try {
     const city = uzCityName(item.label);
@@ -185,7 +202,17 @@ function streetItems(query) {
 
 function houseItems(query) {
   const values = liveHouses.length ? liveHouses : (snapshot?.houses?.[selectedStreet] || []).map((value) => ({ value, label: value }));
-  return values.filter((item) => !query || item.label.toLocaleLowerCase('uk').includes(query));
+  const normalizedQuery = query.toLocaleLowerCase('uk');
+  return values
+    .filter((item) => !normalizedQuery || item.label.toLocaleLowerCase('uk').includes(normalizedQuery))
+    .sort((left, right) => {
+      if (!normalizedQuery) return compareHouseLabels(left.label, right.label);
+      const leftLabel = left.label.toLocaleLowerCase('uk');
+      const rightLabel = right.label.toLocaleLowerCase('uk');
+      const leftRank = leftLabel === normalizedQuery ? 0 : (leftLabel.startsWith(normalizedQuery) ? 1 : 2);
+      const rightRank = rightLabel === normalizedQuery ? 0 : (rightLabel.startsWith(normalizedQuery) ? 1 : 2);
+      return leftRank - rightRank || compareHouseLabels(left.label, right.label);
+    });
 }
 
 function currentSchedule(queue) {
