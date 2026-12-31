@@ -81,6 +81,7 @@ async function sync(env, nowMs = Date.now()) {
 // ---- Адреси й черги з офіційного файлу обленерго (XLSX) ----
 const ADDRESS_CRON = '7 * * * *';
 const QUEUE_PAGE = HOE + '/page/pogodinni-vidkljuchennja';
+const FILE = { ...UA, Accept: '*/*' };
 const squeeze = (value) => value.replace(/\s+/g, ' ').trim();
 const unxml = (value) => value.replace(/&(?:lt|gt|quot|apos|amp|#\d+|#x[\da-f]+);/gi, (x) => ({ '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' })[x.toLowerCase()] ?? String.fromCodePoint(/^&#x/i.test(x) ? parseInt(x.slice(3), 16) : parseInt(x.slice(2), 10)));
 
@@ -184,12 +185,12 @@ async function syncAddresses(env, nowMs = Date.now()) {
   let next;
   try {
     const url = findWorkbook(await text(QUEUE_PAGE));
-    const head = await fetch(url, { method: 'HEAD', headers: UA, signal: AbortSignal.timeout(20000) });
+    const head = await fetch(url, { method: 'HEAD', headers: FILE, signal: AbortSignal.timeout(20000) });
     if (!head.ok) throw new Error('файл черг: HTTP ' + head.status);
     const signature = [url, head.headers.get('etag'), head.headers.get('last-modified'), head.headers.get('content-length')].join(' ');
     if (signature === old.signature) next = { ...old, checked_at: stamp, attempted_at: stamp, error: null };
     else {
-      const file = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+      const file = await fetch(url, { headers: FILE, signal: AbortSignal.timeout(30000) });
       if (!file.ok) throw new Error('файл черг: HTTP ' + file.status);
       const { places, count } = buildAddresses(await workbookRows(await file.arrayBuffer()));
       // Захист: різке зменшення списку означає збій у файлі, а не зникнення будинків.

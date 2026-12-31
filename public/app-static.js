@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const DATA_URL = 'data/hoe-shepetivka.json';
+const DATA_URL = 'data/addresses.json';
 const UZ_API = 'https://energy.uz.gov.ua/api/outages';
 const UZ_REGION_ID = 12;
 const SYNC_URL = 'https://svitlo-sync.toxicz1993.workers.dev';
@@ -38,10 +38,45 @@ function esc(value) {
 }
 
 async function loadSnapshot() {
-  const response = await fetch(`${DATA_URL}?v=${Date.now()}`, { cache: 'no-store' });
-  if (!response.ok) throw new Error(`data HTTP ${response.status}`);
-  snapshot = await response.json();
+  snapshot = expandPlaces(await loadPlaces());
   await loadSchedules();
+}
+
+// Адреси й черги: свіжий список із Cloudflare, а якщо він недоступний, копія на сайті.
+async function loadPlaces() {
+  for (const url of [SYNC_URL + '/addresses.json', DATA_URL]) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error('addresses HTTP ' + response.status);
+      const data = await response.json();
+      if (data.places && Object.keys(data.places).length) return data.places;
+    } catch (error) {
+      console.warn('Address list unavailable', url, error);
+    }
+  }
+  throw new Error('no address list');
+}
+
+function expandPlaces(places) {
+  const order = new Intl.Collator('uk', { numeric: true }).compare;
+  const operators = {};
+  const operator = (queue) => operators[queue] ||= { operator: 'АТ «Хмельницькобленерго»', supplier_name: 'АТ «Хмельницькобленерго»', supplier_slug: 'khmelnytska_oblast_oblenergo', queue, source: 'hoe_official_xlsx' };
+  const data = { settlements: [], streets: [], houses: {}, assignments: {}, schedules: {} };
+  Object.keys(places).sort(order).forEach((city, cityIndex) => {
+    const cityId = 'c' + cityIndex;
+    data.settlements.push({ value: cityId, label: city });
+    Object.keys(places[city]).sort(order).forEach((label, streetIndex) => {
+      const id = cityId + '-' + streetIndex;
+      const houses = [];
+      data.streets.push({ value: id, label, settlement: cityId });
+      for (const [queues, list] of Object.entries(places[city][label])) {
+        const items = queues.split('+').map(operator);
+        for (const item of list) { houses.push(item); data.assignments[id + '|' + item] = items; }
+      }
+      data.houses[id] = houses.sort(order);
+    });
+  });
+  return data;
 }
 
 // Свіжі графіки обленерго: невеликий файл, який Cloudflare оновлює за розкладом.
@@ -370,6 +405,9 @@ function renderSchedule(item) {
   const schedule = item.uzSchedule || currentSchedule(item.queue);
   const name = '<p class="provider-name"><b>Черга ' + esc(item.queue) + '</b>, ' + esc(providerLabel(item)) + '</p>';
   const checked = checkedLabel();
+  if (!schedule && !checked) {
+    return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p></section>';
+  }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Графіка на сьогодні ще немає</p><p class="no-schedule">Оператор його не опублікував. Ми перевіряємо кожні 15 хвилин, і графік з’явиться тут сам.'
       + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
