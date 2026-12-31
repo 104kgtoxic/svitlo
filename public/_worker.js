@@ -36,10 +36,34 @@ async function adContact(request, env) {
   return result.ok ? json({ ok: true }) : json({ ok: false, error: 'telegram_send_failed' }, 502);
 }
 
+// Файл календаря з нагадуванням про відключення (iPhone, iPad, Mac).
+function reminder(url) {
+  const from = url.searchParams.get('from') || '';
+  const to = url.searchParams.get('to') || '';
+  const queue = url.searchParams.get('queue') || '';
+  const stamp = /^20\d{6}T\d{6}Z$/;
+  if (!stamp.test(from) || !stamp.test(to) || to <= from || !/^\d{1,2}(\.\d{1,2})?$/.test(queue)) return json({ ok: false, error: 'bad_request' }, 400);
+  const start = Date.parse(from.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'));
+  if (Number.isNaN(start)) return json({ ok: false, error: 'bad_request' }, 400);
+  const before = start - Date.now() > 35 * 60 * 1000 ? 30 : 5;
+  const now = new Date().toISOString().replace(/[-:]|\.\d{3}/g, '');
+  const lines = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//svitlo.yh-ua.com//UK', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:${from}-${queue}@svitlo.yh-ua.com`, `DTSTAMP:${now}`, `DTSTART:${from}`, `DTEND:${to}`,
+    'SUMMARY:Вимкнуть світло', `DESCRIPTION:Черга ${queue}. Графік може змінитися.`, 'URL:https://svitlo.yh-ua.com', 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Скоро вимкнуть світло', `TRIGGER:-PT${before}M`, 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR', '',
+  ];
+  return new Response(lines.join('\r\n'), {
+    headers: { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'inline; filename="svitlo.ics"', 'cache-control': 'no-store' },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/api/ad-contact') return adContact(request, env);
+    if (url.pathname === '/api/reminder.ics') return reminder(url);
     return env.ASSETS.fetch(request);
   },
 };

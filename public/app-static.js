@@ -326,6 +326,27 @@ function outageRanges(slots) {
   return ranges;
 }
 
+// Час за Києвом у форматі календаря (UTC), з урахуванням літнього часу.
+function calendarStamp(minutes) {
+  const [year, month, day] = kyivDateParts().split('-').map(Number);
+  const guess = Date.UTC(year, month - 1, day, 0, minutes);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date(guess)).map((part) => [part.type, Number(part.value)]));
+  const offset = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - guess;
+  return new Date(guess - offset).toISOString().replace(/[-:]|\.\d{3}/g, '');
+}
+
+function reminderLink(start, end, queue) {
+  if (start * 30 <= minuteOfDay()) return '';
+  const from = calendarStamp(start * 30);
+  const to = calendarStamp(end * 30);
+  const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  const href = apple
+    ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
+    : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
+  return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Нагадати про відключення о ' + slotLabel(start) + '">Нагадати</a>';
+}
+
 function renderStatus(slots) {
   const now = minuteOfDay();
   const current = Math.floor(now / 30);
@@ -365,7 +386,8 @@ function renderSchedule(item) {
     + (hasHalf ? '<li><i class="key half"></i>Немає пів години</li>' : '')
     + (hasMaybe ? '<li><i class="key possible"></i>Можливе відключення</li>' : '')
     + '<li><i class="key now"></i>Поточна година</li></ul>';
-  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span>без світла ' + durationLabel((end - start) * 30) + '</span></p>').join('') + '</div>' : '';
+  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue) + '</p>').join('') + '</div>'
+    + (ranges.some(([start]) => start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   return '<section class="provider">' + name + renderStatus(slots)
     + '<div class="day" role="group" aria-label="Графік на сьогодні, ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list

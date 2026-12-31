@@ -93,8 +93,15 @@ button{cursor:pointer}
 
 /* Перелік відключень */
 .outages{margin-top:28px;border-top:1px solid var(--rule)}
-.outage{display:flex;align-items:baseline;gap:20px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.outage{display:flex;align-items:center;gap:20px;padding:10px 0;border-bottom:1px solid var(--rule)}
 .outage b{min-width:5.4em;font-size:clamp(25px,3vw,30px);white-space:nowrap;font-weight:700;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.outage{min-height:62px}
+.outage i{font-style:normal}
+.remind{margin-left:auto;padding:9px 16px;border:1px solid var(--field);border-radius:4px;font-size:16px;font-weight:500;line-height:1.4;text-decoration:none;white-space:nowrap}
+.remind:hover{border-color:var(--ink);background:var(--band)}
+.remind-note{margin-top:14px;color:var(--soft);font-size:16px}
+.remind-note+.checked{margin-top:4px}
+@media (max-width:479px){.outage i{display:none}}
 .checked{margin-top:14px;color:var(--soft);font-size:16px}
 .no-schedule{max-width:56ch;margin-top:14px;color:var(--soft);font-size:19px}
 .address-warning{max-width:60ch;padding:26px 0 0}
