@@ -313,7 +313,7 @@ function hourCell(hour, slots, possible, currentHour) {
   const two = (value) => String(value).padStart(2, '0');
   const isNow = hour === currentHour;
   return '<li class="hour-cell' + (maybe ? ' possible' : '') + (isNow ? ' now' : '') + '" style="' + paint(first, 'a') + ';' + paint(second, 'b') + '" aria-label="'
-    + two(hour) + ':00–' + two(hour + 1) + ':00, ' + status + (isNow ? ', зараз' : '') + '"><span class="hour-label" aria-hidden="true">' + two(hour) + '–' + two(hour + 1) + '</span></li>';
+    + two(hour) + ':00–' + two(hour + 1) + ':00, ' + status + (isNow ? ', зараз' : '') + '"><span class="hour-label" aria-hidden="true">' + '<span>' + two(hour) + '</span><span>' + two(hour + 1) + '</span></span></li>';
 }
 
 function outageRanges(slots) {

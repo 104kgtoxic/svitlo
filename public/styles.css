@@ -78,7 +78,7 @@ button{cursor:pointer}
 .part h4{margin:0 0 5px;color:var(--soft);font-size:15px;font-weight:500}
 .part ol{list-style:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--rule);border-right:0}
 .hour-cell{position:relative;height:66px;border-right:1px solid var(--rule);background:linear-gradient(90deg,var(--a) 50%,var(--b) 50%)}
-.hour-label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;font-variant-numeric:tabular-nums;background:linear-gradient(90deg,var(--ta) 50%,var(--tb) 50%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hour-label{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:21px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;background:linear-gradient(90deg,var(--ta) 50%,var(--tb) 50%);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hour-cell.possible,.key.possible{background:repeating-linear-gradient(135deg,var(--on) 0 5px,var(--maybe) 5px 9px)}
 .hour-cell.now::after,.key.now::after{content:"";position:absolute;inset:-2px;border:4px solid var(--now);pointer-events:none}
 .hour-cell.now{z-index:1}
@@ -88,8 +88,8 @@ button{cursor:pointer}
 .key.on,.key.now{background:var(--on)}
 .legend{list-style:none;display:flex;flex-wrap:wrap;gap:10px 26px;margin-top:16px;color:var(--soft);font-size:16px}
 .legend li{display:flex;align-items:center;gap:10px}
-@media (min-width:640px){.day-parts{grid-template-columns:1fr 1fr}.hour-cell{height:72px}}
-@media (min-width:1200px){.day-parts{grid-template-columns:repeat(4,1fr);gap:8px}.hour-cell{height:88px}.hour-label{font-size:16px}}
+@media (min-width:640px){.day-parts{grid-template-columns:1fr 1fr}}
+@media (min-width:900px){.day-parts{grid-template-columns:repeat(4,1fr);gap:8px}.hour-cell{height:84px}.hour-label{gap:7px;font-size:22px}}
 
 /* Перелік відключень */
 .outages{margin-top:28px;border-top:1px solid var(--rule)}
