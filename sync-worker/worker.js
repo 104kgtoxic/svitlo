@@ -78,10 +78,136 @@ async function sync(env, nowMs = Date.now()) {
     return next;
   }
 }
+// ---- Адреси й черги з офіційного файлу обленерго (XLSX) ----
+const ADDRESS_CRON = '7 * * * *';
+const QUEUE_PAGE = HOE + '/page/pogodinni-vidkljuchennja';
+const squeeze = (value) => value.replace(/\s+/g, ' ').trim();
+const unxml = (value) => value.replace(/&(?:lt|gt|quot|apos|amp|#\d+|#x[\da-f]+);/gi, (x) => ({ '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' })[x.toLowerCase()] ?? String.fromCodePoint(/^&#x/i.test(x) ? parseInt(x.slice(3), 16) : parseInt(x.slice(2), 10)));
+
+function findWorkbook(page) {
+  const files = [];
+  for (const m of page.matchAll(/href=["']([^"']+\.xlsx)["']/gi)) {
+    let name;
+    try { name = decodeURIComponent(m[1]); } catch { name = m[1]; }
+    if (/Черги_на_відключення_Шепетівський_РЕМ_/i.test(name)) files.push({ name, date: (name.match(/\d{8}/) || ['0'])[0] });
+  }
+  if (!files.length) throw new Error('файл черг Шепетівського РЕМ не знайдено на сайті обленерго');
+  return new URL(encodeURI(files.reduce((a, b) => (b.date > a.date ? b : a)).name), HOE).href;
+}
+async function unzip(buffer, wanted) {
+  const view = new DataView(buffer), out = {};
+  let end = buffer.byteLength - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end -= 1;
+  if (end < 0) throw new Error('файл черг пошкоджено');
+  let at = view.getUint32(end + 16, true);
+  for (let i = view.getUint16(end + 10, true); i > 0; i -= 1) {
+    const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true), nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buffer, at + 46, nameLength));
+    if (wanted.includes(name)) {
+      const from = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const body = new Response(buffer.slice(from, from + size)).body;
+      out[name] = await new Response(method === 8 ? body.pipeThrough(new DecompressionStream('deflate-raw')) : body).text();
+    }
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return out;
+}
+const runs = (xml) => { let text = ''; for (const m of xml.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)) text += m[1]; return unxml(text); };
+async function workbookRows(buffer) {
+  const files = await unzip(buffer, ['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']);
+  const shared = [...(files['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => runs(m[1] || ''));
+  const rows = [];
+  for (const row of (files['xl/worksheets/sheet1.xml'] || '').matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+    const values = ['', '', '', ''];
+    for (const cell of row[1].matchAll(/<c r="([A-D])\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const body = cell[3] || '', value = (body.match(/<v>([^<]*)<\/v>/) || [])[1];
+      values[cell[1].charCodeAt(0) - 65] = /t="s"/.test(cell[2]) ? shared[Number(value)] ?? '' : value === undefined ? runs(body) : unxml(value);
+    }
+    rows.push(values);
+  }
+  return rows;
+}
+function houseLabel(value) {
+  const label = squeeze(value).replaceAll('\\', '/').replace(/\s*\/\s*/g, '/')
+    .replace(/(?<=\d)[\s-]*([А-ЯІЇЄҐа-яіїєґ])(?=\/|$)/g, (_, letter) => letter.toUpperCase()).replace(/[ .-]+$/, '');
+  return /\d/.test(label) ? label : null;
+}
+function splitHouses(value) {
+  const list = [];
+  let previous = '';
+  for (const raw of value.split(',')) {
+    let item = squeeze(raw);
+    if (!item) continue;
+    if (previous && /^(п|під|кв|корп|прим)\.?\s*\d/i.test(item)) item = previous + ' ' + item;
+    const label = houseLabel(item);
+    if (label) { list.push(label); previous = label; }
+  }
+  return list;
+}
+// { місто: { вулиця: { черга: [будинки] } } }; будинок у двох чергах має ключ «1.1+2.1»
+function buildAddresses(rows) {
+  const titles = ['населений пункт', 'вулиця', 'список будинків', 'черга/підчерга'];
+  const header = rows.findIndex((row) => { const names = row.map((x) => squeeze(x).toLowerCase()); return titles.every((x) => names.includes(x)); });
+  if (header < 0) throw new Error('у файлі черг змінилися заголовки');
+  const cities = new Map();
+  for (const [rawCity, rawStreet, rawHouses, rawQueue] of rows.slice(header + 1)) {
+    const city = squeeze(rawCity), street = squeeze(rawStreet), m = rawQueue.match(/(\d{1,2})\s*[.,]\s*(\d{1,2})/);
+    if (!city || !street || !m) continue;
+    const queue = Number(m[1]) + '.' + Number(m[2]);
+    const cityKey = city.toLowerCase(), streetKey = street.toLowerCase();
+    if (!cities.has(cityKey)) cities.set(cityKey, { streets: new Map() });
+    const c = cities.get(cityKey);
+    c.label = city;
+    if (!c.streets.has(streetKey)) c.streets.set(streetKey, { houses: new Map() });
+    const s = c.streets.get(streetKey);
+    s.label = street;
+    for (const house of splitHouses(rawHouses)) {
+      const had = s.houses.get(house);
+      if (!had) s.houses.set(house, queue);
+      else if (!had.split('+').includes(queue)) s.houses.set(house, had + '+' + queue);
+    }
+  }
+  const places = {};
+  let count = 0;
+  for (const c of cities.values()) {
+    places[c.label] = {};
+    for (const s of c.streets.values()) {
+      const queues = places[c.label][s.label] = {};
+      for (const [house, queue] of s.houses) { (queues[queue] ||= []).push(house); count += 1; }
+    }
+  }
+  return { places, count };
+}
+async function syncAddresses(env, nowMs = Date.now()) {
+  const old = (await env.DATA.get('addresses-status', 'json')) || {};
+  const stamp = new Date(nowMs).toISOString();
+  let next;
+  try {
+    const url = findWorkbook(await text(QUEUE_PAGE));
+    const head = await fetch(url, { method: 'HEAD', headers: UA, signal: AbortSignal.timeout(20000) });
+    if (!head.ok) throw new Error('файл черг: HTTP ' + head.status);
+    const signature = [url, head.headers.get('etag'), head.headers.get('last-modified'), head.headers.get('content-length')].join(' ');
+    if (signature === old.signature) next = { ...old, checked_at: stamp, attempted_at: stamp, error: null };
+    else {
+      const file = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+      if (!file.ok) throw new Error('файл черг: HTTP ' + file.status);
+      const { places, count } = buildAddresses(await workbookRows(await file.arrayBuffer()));
+      // Захист: різке зменшення списку означає збій у файлі, а не зникнення будинків.
+      if (count < (old.count ? old.count * 0.9 : 50000)) throw new Error('у новому файлі підозріло мало адрес: ' + count);
+      await env.DATA.put('addresses', JSON.stringify({ version: 3, source: url, updated_at: stamp, places }));
+      next = { signature, source: url, count, updated_at: stamp, checked_at: stamp, attempted_at: stamp, error: null };
+    }
+  } catch (e) { next = { ...old, attempted_at: stamp, error: e.message }; }
+  await env.DATA.put('addresses-status', JSON.stringify(next));
+  return next;
+}
 const json = (body, status = 200, ttl = 60) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=' + ttl } });
 
 export default {
-  async scheduled(event, env) { await sync(env); },
+  async scheduled(event, env) {
+    // Окремі запуски: графіки кожні 15 хвилин, адреси раз на годину.
+    if (event.cron === ADDRESS_CRON) await syncAddresses(env); else await sync(env);
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
@@ -90,6 +216,11 @@ export default {
       if (!data) data = await sync(env);
       return json(data);
     }
+    if (url.pathname === '/addresses.json') {
+      const body = await env.DATA.get('addresses', 'stream');
+      return body ? new Response(body, { headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' } }) : json({ error: 'not_ready' }, 503, 0);
+    }
+    if (url.pathname === '/addresses-status.json') return json((await env.DATA.get('addresses-status', 'json')) || {});
     const uz = url.pathname.match(/^\/uz\/(streets|houses|search)$/);
     if (uz) {
       const q = new URLSearchParams();

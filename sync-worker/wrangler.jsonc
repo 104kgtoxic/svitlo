@@ -4,6 +4,6 @@
   "compatibility_date": "2026-12-30",
   "placement": { "region": "aws:eu-central-1" },
   "observability": { "enabled": true },
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["*/15 * * * *", "7 * * * *"] },
   "kv_namespaces": [{ "binding": "DATA", "id": "32f42cf0905e4eb7a50aa032df603ec4" }]
 }
