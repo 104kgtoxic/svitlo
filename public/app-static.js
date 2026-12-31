@@ -549,8 +549,15 @@ async function renderBanners() {
   root.innerHTML = (config.slots || []).map((slot) => {
     const ads = (slot.ads || []).filter(actual).slice(0, 2);
     if (!ads.length) return '<div class="bn-free"><span>Тут може бути реклама вашого бізнесу.</span><button type="button" data-open-ad-contact>Розмістити рекламу</button></div>';
-    return '<aside class="bn-slot" aria-label="Реклама"><div class="bn-track">' + ads.map(card).join('') + '</div>'
-      + (ads.length > 1 ? '<div class="bn-dots">' + ads.map((ad, index) => '<button type="button" aria-label="Реклама ' + (index + 1) + ' з ' + ads.length + ': ' + esc(ad.title) + '"></button>').join('') + '</div>' : '') + '</aside>';
+    // Одна реклама: друге місце в каруселі пропонуємо іншому рекламодавцю.
+    const cards = ads.map(card);
+    const names = ads.map((ad) => ad.title);
+    if (cards.length < 2) {
+      cards.push('<div class="bn-ad bn-empty"><p class="bn-title">Тут може бути ваша реклама</p><button class="bn-btn" type="button" data-open-ad-contact>Розмістити рекламу</button></div>');
+      names.push('вільне місце');
+    }
+    return '<aside class="bn-slot" aria-label="Реклама"><div class="bn-track">' + cards.join('') + '</div><div class="bn-dots">'
+      + names.map((name, index) => '<button type="button" aria-label="Реклама ' + (index + 1) + ' з 2: ' + esc(name) + '"></button>').join('') + '</div></aside>';
   }).join('');
   root.querySelectorAll('.bn-slot').forEach(startCarousel);
   root.querySelectorAll('[data-open-ad-contact]').forEach((button) => button.addEventListener('click', () => $('ad-contact-dialog')?.showModal()));
