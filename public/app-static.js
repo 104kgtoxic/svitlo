@@ -300,6 +300,15 @@ function houseItems(query) {
     });
 }
 
+// Чи оголосило обленерго відключення на сьогодні: 'yes', 'no' або 'unknown', якщо свіжих даних немає.
+// Тижневий план Укрзалізниці діє лише в дні, коли відключення справді застосовують.
+function outagesAnnounced() {
+  const today = kyivDateParts() + '|';
+  if (Object.keys(snapshot?.schedules || {}).some((key) => key.startsWith(today))) return 'yes';
+  const checked = new Date(snapshot?.fetched_at || NaN).valueOf();
+  return Date.now() - checked <= 60 * 60 * 1000 ? 'no' : 'unknown';
+}
+
 function currentSchedule(queue) {
   return snapshot?.schedules?.[`${kyivDateParts()}|${queue}`] || null;
 }
@@ -336,15 +345,17 @@ function minuteOfDay() {
   return Number(clock.hour) * 60 + Number(clock.minute);
 }
 
-function hourCell(hour, slots, possible, currentHour) {
+function hourCell(hour, slots, possible, currentHour, tentative) {
   const first = slots[hour * 2] === 1;
   const second = slots[hour * 2 + 1] === 1;
   const maybe = !first && !second && [1, 2, 3].includes(possible[hour]);
   const middle = slotLabel(hour * 2 + 1);
-  const status = first && second ? 'світла немає'
-    : (first ? 'світла немає до ' + middle
-      : (second ? 'світла немає з ' + middle : (maybe ? 'можливе відключення' : 'світло є')));
-  const paint = (off, name) => '--' + name + ':var(--' + (off ? 'off' : 'on') + ');--t' + name + ':var(--' + (off ? 'off' : 'on') + '-ink)';
+  const outage = tentative ? 'можливе вимкнення' : 'світла немає';
+  const status = first && second ? outage
+    : (first ? outage + ' до ' + middle
+      : (second ? outage + ' з ' + middle : (maybe ? 'можливе відключення' : 'світло є')));
+  const tone = tentative ? 'maybe' : 'off';
+  const paint = (off, name) => '--' + name + ':var(--' + (off ? tone : 'on') + ');--t' + name + ':var(--' + (off && !tentative ? 'off' : 'on') + '-ink)';
   const two = (value) => String(value).padStart(2, '0');
   const isNow = hour === currentHour;
   return '<li class="hour-cell' + (maybe ? ' possible' : '') + (isNow ? ' now' : '') + '" style="' + paint(first, 'a') + ';' + paint(second, 'b') + '" aria-label="'
@@ -371,14 +382,14 @@ function calendarStamp(minutes) {
   return new Date(guess - offset).toISOString().replace(/[-:]|\.\d{3}/g, '');
 }
 
-function reminderLink(start, end, queue) {
+function reminderLink(start, end, queue, tentative) {
   if (start * 30 <= minuteOfDay()) return '';
   const from = calendarStamp(start * 30);
   const to = calendarStamp(end * 30);
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
   const href = apple
-    ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
-    : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
+    ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue, ...(tentative ? { maybe: 1 } : {}) })
+    : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: tentative ? 'Можуть вимкнути світло' : 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
   return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Нагадати про відключення о ' + slotLabel(start) + '">Нагадати</a>';
 }
 
@@ -401,6 +412,14 @@ function checkedLabel() {
   return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(checked);
 }
 
+function renderTentativeStatus(ranges, announced) {
+  const next = ranges.find(([, end]) => end * 30 > minuteOfDay());
+  const line = next ? 'Можливе вимкнення ' + slotLabel(next[0]) + '–' + slotLabel(next[1])
+    : (ranges.length ? 'За планом сьогодні вимкнень більше немає' : 'За планом сьогодні вимкнень немає');
+  return '<p class="status-line">' + line + '</p><p class="status-left">Це тижневий план Укрзалізниці. '
+    + (announced === 'no' ? 'Обленерго відключень на сьогодні не оголосило, тому світло можуть і не вимкнути.' : 'Чи діють відключення сьогодні, зараз перевірити не вдалося.') + '</p>';
+}
+
 function renderSchedule(item) {
   const schedule = item.uzSchedule || currentSchedule(item.queue);
   const name = '<p class="provider-name"><b>Черга ' + esc(item.queue) + '</b>, ' + esc(providerLabel(item)) + '</p>';
@@ -417,21 +436,23 @@ function renderSchedule(item) {
       + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
   }
   const slots = scheduleSlots(schedule);
+  const announced = item.uzSchedule ? outagesAnnounced() : 'yes';
+  const tentative = announced !== 'yes';
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
   const currentHour = Math.floor(minuteOfDay() / 60);
   const parts = ['Ніч', 'Ранок', 'День', 'Вечір'].map((title, index) => '<div class="part"><h4>' + title + '</h4><ol>'
-    + Array.from({ length: 6 }, (_, offset) => hourCell(index * 6 + offset, slots, possible, currentHour)).join('') + '</ol></div>').join('');
+    + Array.from({ length: 6 }, (_, offset) => hourCell(index * 6 + offset, slots, possible, currentHour, tentative)).join('') + '</ol></div>').join('');
   const ranges = outageRanges(slots);
   const hasHalf = ranges.some(([start, end]) => start % 2 || end % 2);
   const hasMaybe = possible.some((value) => [1, 2, 3].includes(value));
-  const legend = '<ul class="legend"><li><i class="key on"></i>Світло є</li><li><i class="key off"></i>Світла немає</li>'
-    + (hasHalf ? '<li><i class="key half"></i>Немає пів години</li>' : '')
+  const legend = '<ul class="legend"><li><i class="key on"></i>Світло є</li>' + (tentative ? '<li><i class="key maybe"></i>Можливе вимкнення</li>' : '<li><i class="key off"></i>Світла немає</li>'
+    + (hasHalf ? '<li><i class="key half"></i>Немає пів години</li>' : ''))
     + (hasMaybe ? '<li><i class="key possible"></i>Можливе відключення</li>' : '')
     + '<li><i class="key now"></i>Поточна година</li></ul>';
-  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue) + '</p>').join('') + '</div>'
+  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>' + (tentative ? 'можливо ' : '') + 'без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue, tentative) + '</p>').join('') + '</div>'
     + (ranges.some(([start]) => start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return '<section class="provider">' + name + renderStatus(slots)
+  return '<section class="provider">' + name + (tentative ? renderTentativeStatus(ranges, announced) : renderStatus(slots))
     + '<div class="day" role="group" aria-label="Графік на сьогодні, ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
     + '<p class="checked">Графік на сьогодні, ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
 }
