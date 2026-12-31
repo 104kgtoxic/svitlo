@@ -406,7 +406,7 @@ function renderWeeklyStatus(ranges) {
   const next = ranges.find(([, end]) => end * 30 > minuteOfDay());
   const line = next ? 'За графіком без світла ' + slotLabel(next[0]) + '–' + slotLabel(next[1])
     : (ranges.length ? 'За графіком сьогодні відключень більше немає' : 'За графіком сьогодні відключень немає');
-  return '<p class="status-line">' + line + '</p><p class="status-left">Офіційний тижневий графік Укрзалізниці. Фактично світло можуть і не вимикати.</p>';
+  return '<p class="status-line">' + line + '</p><p class="status-left">Офіційний тижневий графік Укрзалізниці</p>';
 }
 
 function renderSchedule(item) {
@@ -421,8 +421,8 @@ function renderSchedule(item) {
     return '<section class="provider">' + name + '<p class="status-line">Свіжих даних зараз немає</p><p class="no-schedule">Останній раз ми отримали графіки ' + checked + '. Перевірте на сайті <a href="https://hoe.com.ua/page/pogodinni-vidkljuchennja" target="_blank" rel="noopener">Хмельницькобленерго</a>.</p></section>';
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
-    return '<section class="provider">' + name + '<p class="status-line">Відключень на сьогодні не оголошено</p><p class="no-schedule">Якщо оператор опублікує графік, він з’явиться тут сам: ми перевіряємо кожні 15 хвилин. Аварійні відключення можливі й без графіка.'
-      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
+    return '<section class="provider">' + name + '<p class="status-line">Графік на сьогодні не опубліковано</p><p class="no-schedule">'
+      + (checked ? 'Остання перевірка: ' + checked : '') + '</p></section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
