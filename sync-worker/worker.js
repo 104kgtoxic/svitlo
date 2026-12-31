@@ -51,33 +51,87 @@ async function text(url) {
   }
   throw new Error(url + ': ' + err.message);
 }
+// Сторінка «Погодинні відключення»: кожен список підчерг належить останній даті перед ним.
+function parseHourlyPage(html, dates) {
+  const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;|\u00a0/g, ' ').replace(/\s+/g, ' ');
+  const marks = [...text.matchAll(/(?<!\d)(\d{1,2})\.(\d{1,2})\.(20\d{2})(?!\d)/g)];
+  const out = {};
+  marks.forEach((m, i) => {
+    const date = m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    if (!dates.includes(date)) return;
+    const parsed = parsePost(text.slice(m.index, marks[i + 1]?.index), date);
+    if (Object.keys(parsed).length) out[date] = { ...out[date], ...parsed };
+  });
+  return out;
+}
+const outline = (set) => Object.keys(set).sort().map((k) => k.split('|')[1] + '=' + set[k].slots.join('')).join(' ');
+
+const hoursOf = (slots) => Array.from({ length: 24 }, (_, h) => (slots[h * 2] || slots[h * 2 + 1] ? 1 : 0));
+const recall = (view, date) => Object.fromEntries(view.split(' ').map((item) => {
+  const [queue, bits] = item.split('='), slots = [...bits].map(Number);
+  return [date + '|' + queue, { queue, today_date: date, slots, today: hoursOf(slots), today_possible: [] }];
+}));
+
 async function sync(env, nowMs = Date.now()) {
   const old = (await env.DATA.get('schedules', 'json')) || { schedules: {} };
   const today = kyivDate(nowMs), tomorrow = kyivDate(nowMs + 86400000), stamp = new Date(nowMs).toISOString();
+  const dates = [today, tomorrow], problems = [], posts = {}, found = { news: {}, page: {} };
+  let answered = 0;
   try {
     const news = await text(HOE + '/post/novini-kompaniji');
-    const posts = {};
+    if (!/\/post\//.test(news)) throw new Error('сторінка новин обленерго змінилася');
     for (const m of news.matchAll(/<a\s[^>]*href=["'](\/post\/[^"']+)["'][^>]*>([^<]*ГПВ[^<]*)<\/a>/gi)) {
       const date = titleDate(m[2], today);
-      if ((date === today || date === tomorrow) && !posts[date]) posts[date] = m[1]; // перший у списку = найновіший
+      if (dates.includes(date) && !posts[date]) posts[date] = m[1]; // перший у списку = найновіший
     }
-    if (!/\/post\//.test(news)) throw new Error('сторінка новин обленерго змінилася');
-    const schedules = Object.fromEntries(Object.entries(old.schedules).filter(([k]) => k.startsWith(today) || k.startsWith(tomorrow)));
-    const problems = [];
     for (const [date, path] of Object.entries(posts)) {
       const parsed = parsePost(await text(HOE + path), date);
-      if (Object.keys(parsed).length) Object.assign(schedules, parsed); else problems.push('не розпізнано графік на ' + date);
+      if (Object.keys(parsed).length) found.news[date] = parsed; else problems.push('не розпізнано графік на ' + date);
     }
-    const changed = JSON.stringify(schedules) !== JSON.stringify(old.schedules);
-    const next = { version: 1, checked_at: stamp, changed_at: changed ? stamp : old.changed_at || stamp, attempted_at: stamp, error: problems.join('; ') || null, posts, schedules };
-    await env.DATA.put('schedules', JSON.stringify(next));
-    return next;
-  } catch (e) {
-    const next = { ...old, attempted_at: stamp, error: e.message };
-    await env.DATA.put('schedules', JSON.stringify(next));
-    return next;
+    answered += 1;
+  } catch (e) { problems.push(e.message); }
+  try {
+    const page = await text(QUEUE_PAGE);
+    if (!/Погодинні відключення/i.test(page)) throw new Error('сторінка погодинних відключень змінилася');
+    found.page = parseHourlyPage(page, dates);
+    answered += 1;
+  } catch (e) { problems.push(e.message); }
+
+  const schedules = Object.fromEntries(Object.entries(old.schedules).filter(([k]) => dates.includes(k.split('|')[0])));
+  const sources = {}, conflicts = {};
+  for (const date of dates) {
+    const seen = [];
+    for (const name of ['news', 'page']) {
+      const before = old.sources?.[date]?.[name], set = found[name][date];
+      if (!set) {
+        // Джерело зараз мовчить: пам'ятаємо його останній графік, щоб не повернутися до старішого.
+        if (before) { (sources[date] ||= {})[name] = before; seen.push({ name, set: recall(before.view, date), changed_at: before.changed_at }); }
+        continue;
+      }
+      const view = outline(set);
+      const changed_at = before?.view === view ? before.changed_at : stamp;
+      (sources[date] ||= {})[name] = { view, changed_at };
+      seen.push({ name, set, changed_at });
+    }
+    // Діє джерело, яке змінилося останнім; якщо одночасно, то новина.
+    seen.sort((x, y) => (x.changed_at === y.changed_at ? (x.name === 'news' ? 1 : -1) : x.changed_at < y.changed_at ? -1 : 1));
+    for (const { name, set } of seen) for (const [key, value] of Object.entries(set)) schedules[key] = { ...value, source: name === 'news' ? 'hoe_official_news' : 'hoe_official_page' };
+    if (seen.length === 2) {
+      const [x, y] = seen;
+      const differ = [...new Set([...Object.keys(x.set), ...Object.keys(y.set)])].filter((k) => x.set[k]?.slots.join('') !== y.set[k]?.slots.join('')).map((k) => k.split('|')[1]).sort();
+      if (differ.length) conflicts[date] = { queues: differ, used: y.name };
+    }
   }
+  const slotsOnly = (all) => JSON.stringify(Object.keys(all).sort().map((k) => [k, all[k].slots]));
+  const changed = slotsOnly(schedules) !== slotsOnly(old.schedules);
+  const next = {
+    version: 1, checked_at: answered ? stamp : old.checked_at, changed_at: changed ? stamp : old.changed_at || stamp, attempted_at: stamp,
+    error: problems.join('; ') || null, posts, conflicts, sources, schedules,
+  };
+  await env.DATA.put('schedules', JSON.stringify(next));
+  return next;
 }
+
 // ---- Адреси й черги з офіційного файлу обленерго (XLSX) ----
 const ADDRESS_CRON = '7 * * * *';
 const QUEUE_PAGE = HOE + '/page/pogodinni-vidkljuchennja';
