@@ -408,6 +408,10 @@ function renderSchedule(item) {
   if (!schedule && !checked) {
     return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p></section>';
   }
+  // Без свіжої перевірки не стверджуємо, що відключень немає.
+  if (!schedule && Date.now() - new Date(snapshot.fetched_at) > 60 * 60 * 1000) {
+    return '<section class="provider">' + name + '<p class="status-line">Свіжих даних зараз немає</p><p class="no-schedule">Останній раз ми отримали графіки ' + checked + '. Перевірте на сайті <a href="https://hoe.com.ua/page/pogodinni-vidkljuchennja" target="_blank" rel="noopener">Хмельницькобленерго</a>.</p></section>';
+  }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Відключень на сьогодні не оголошено</p><p class="no-schedule">Якщо оператор опублікує графік, він з’явиться тут сам: ми перевіряємо кожні 15 хвилин. Аварійні відключення можливі й без графіка.'
       + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
