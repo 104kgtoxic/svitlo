@@ -85,12 +85,17 @@ const FILE = { ...UA, Accept: '*/*' };
 const squeeze = (value) => value.replace(/\s+/g, ' ').trim();
 const unxml = (value) => value.replace(/&(?:lt|gt|quot|apos|amp|#\d+|#x[\da-f]+);/gi, (x) => ({ '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' })[x.toLowerCase()] ?? String.fromCodePoint(/^&#x/i.test(x) ? parseInt(x.slice(3), 16) : parseInt(x.slice(2), 10)));
 
+// У назві файлу дата записана як ДДММРРРР (29122026).
+function fileDate(name) {
+  const m = name.match(/(\d{2})(\d{2})(20\d{2})\.xlsx$/i);
+  return m ? m[3] + m[2] + m[1] : '0';
+}
 function findWorkbook(page) {
   const files = [];
   for (const m of page.matchAll(/href=["']([^"']+\.xlsx)["']/gi)) {
     let name;
     try { name = decodeURIComponent(m[1]); } catch { name = m[1]; }
-    if (/Черги_на_відключення_Шепетівський_РЕМ_/i.test(name)) files.push({ name, date: (name.match(/\d{8}/) || ['0'])[0] });
+    if (/Черги_на_відключення_Шепетівський_РЕМ_/i.test(name)) files.push({ name, date: fileDate(name) });
   }
   if (!files.length) throw new Error('файл черг Шепетівського РЕМ не знайдено на сайті обленерго');
   return new URL(encodeURI(files.reduce((a, b) => (b.date > a.date ? b : a)).name), HOE).href;

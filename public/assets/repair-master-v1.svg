@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e9e2d8"/><stop offset="1" stop-color="#d8cfc2"/></linearGradient>
+<linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b98f63"/><stop offset="1" stop-color="#a27a50"/></linearGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f9a80"/><stop offset=".35" stop-color="#6b876d"/><stop offset="1" stop-color="#4b644f"/></linearGradient>
+<linearGradient id="m" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8d949d"/><stop offset=".45" stop-color="#e6e9ec"/><stop offset="1" stop-color="#7d848d"/></linearGradient>
+<linearGradient id="h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1f3170"/><stop offset=".5" stop-color="#34489a"/><stop offset="1" stop-color="#18265a"/></linearGradient>
+<filter id="b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+</defs>
+<rect width="1560" height="1000" fill="url(#w)"/>
+<!-- пофарбовані смуги -->
+<g fill="#7b957c">
+<path d="M0 0H262L258 120 264 250 259 420 265 600 260 860H0Z"/>
+<path d="M240 0H508L512 90 505 230 511 380 506 560 512 705 498 716 470 708 438 720 400 709 352 719 300 708 262 716 240 706Z"/>
+<path d="M490 0H760V408H490Z"/>
+</g>
+<g fill="#6f8a71" opacity=".5"><path d="M240 0H262L258 120 264 250 259 420 265 600 262 712 240 706Z"/><path d="M490 0H508L512 90 505 230 511 380 508 408H490Z"/></g>
+<!-- підлога й плінтус -->
+<rect y="826" width="1560" height="40" fill="#f6f2ec"/><rect y="862" width="1560" height="5" fill="#8f7049"/>
+<rect y="866" width="1560" height="134" fill="url(#f)"/>
+<g stroke="#8c6841" stroke-width="3" opacity=".55"><path d="M0 915H1560M0 966H1560M240 866V915M760 866V915M1290 866V915M470 915V966M1040 915V966M160 966V1000M820 966V1000M1400 966V1000"/></g>
+<!-- валик -->
+<path d="M520 470H800V500H520Z" fill="#000" opacity=".22" filter="url(#b)"/>
+<path d="M782 440H830Q846 440 846 456V560Q846 576 830 576H640Q625 576 625 591V640" fill="none" stroke="url(#m)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M782 440H830Q846 440 846 456V560Q846 576 830 576H640Q625 576 625 591V640" fill="none" stroke="#aeb4bb" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="484" y="392" width="284" height="96" rx="22" fill="url(#r)"/>
+<rect x="766" y="404" width="20" height="72" rx="6" fill="#d9dde1"/>
+<path d="M603 634H647L652 690Q656 760 645 812Q640 832 625 832T605 812Q594 760 598 690Z" fill="url(#h)"/>
+<ellipse cx="625" cy="806" rx="6" ry="9" fill="#e9e2d8"/>
+<!-- драбина -->
+<path d="M1040 900H1500V925H1040Z" fill="#000" opacity=".25" filter="url(#b)"/>
+<g stroke-linecap="round"><path d="M1322 176L1452 912" stroke="#9a764d" stroke-width="20"/><path d="M1190 170L1070 916M1300 170L1290 916" stroke="#d3a46d" stroke-width="26"/></g>
+<g fill="#e2b981"><rect x="1158" y="318" width="146" height="24" rx="4"/><rect x="1136" y="452" width="166" height="24" rx="4"/><rect x="1115" y="586" width="186" height="24" rx="4"/><rect x="1093" y="720" width="206" height="24" rx="4"/></g>
+<rect x="1160" y="146" width="190" height="34" rx="6" fill="#e9c48e"/><rect x="1160" y="172" width="190" height="8" fill="#b58a56"/>
+<!-- відро з фарбою -->
+<ellipse cx="910" cy="938" rx="120" ry="16" fill="#000" opacity=".28" filter="url(#b)"/>
+<path d="M812 772L828 926Q830 940 846 940H974Q990 940 992 926L1008 772Z" fill="url(#m)"/>
+<path d="M818 822L826 896H994L1002 822Z" fill="#1c2f74"/>
+<ellipse cx="910" cy="772" rx="98" ry="21" fill="#c9ced4"/><ellipse cx="910" cy="773" rx="86" ry="16" fill="#6b876d"/>
+<path d="M838 780Q842 824 852 828T862 786Z" fill="#7b957c"/>
+<path d="M814 778Q910 640 1006 778" fill="none" stroke="#9aa1a9" stroke-width="6"/>
+</svg>

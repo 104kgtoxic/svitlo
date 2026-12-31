@@ -1,22 +1,35 @@
 {
-  "shop": {
-    "badge": "",
-    "title": "Дім, до якого хочеться повертатися",
-    "note": "Двері, плитка й сантехніка у Шепетівці",
-    "button": "До каталогу",
-    "url": "https://www.yh-ua.com/shop/?utm_source=svitlo&utm_medium=banner",
-    "phone": "+38 (068) 842-62-00",
-    "phoneHref": "tel:+380688426200",
-    "image": "assets/yourhome-ad-banner-v1.png"
-  },
-  "partner": {
-    "active": false,
-    "badge": "",
-    "title": "",
-    "note": "",
-    "button": "",
-    "url": "",
-    "image": "",
-    "until": ""
-  }
+  "slots": [
+    {
+      "name": "Верхній банер",
+      "ads": []
+    },
+    {
+      "name": "Нижній банер",
+      "ads": [
+        {
+          "badge": "",
+          "title": "Дім, до якого хочеться повертатися",
+          "note": "Двері, плитка й сантехніка у Шепетівці",
+          "button": "До каталогу",
+          "url": "https://www.yh-ua.com/shop/?utm_source=svitlo&utm_medium=banner",
+          "phone": "+38 (068) 842-62-00",
+          "phoneHref": "tel:+380688426200",
+          "image": "assets/yourhome-ad-banner-v1.png",
+          "until": ""
+        },
+        {
+          "badge": "",
+          "title": "Потрібен майстер з ремонту?",
+          "note": "Зателефонуйте й розкажіть, що треба зробити",
+          "button": "Подзвонити",
+          "url": "",
+          "phone": "+38 (067) 709-12-47",
+          "phoneHref": "tel:+380677091247",
+          "image": "assets/repair-master-v1.svg",
+          "until": ""
+        }
+      ]
+    }
+  ]
 }

@@ -531,21 +531,28 @@ $('address-form').addEventListener('submit', (event) => {
 
 $('change-address').addEventListener('click', () => { document.body.classList.remove('has-result'); result.hidden = true; window.scrollTo({ top: 0 }); street.focus(); });
 
+// Кожне рекламне місце з banners.json показує до двох оголошень по черзі.
 async function renderBanners() {
   const root = $('banners-root');
   if (!root) return;
-  const config = await fetch('banners.json?v=1', { cache: 'no-store' }).then((response) => response.json());
-  const shop = config.shop || {};
-  const partner = config.partner || {};
-  const partnerActive = Boolean(partner.active) && (!partner.until || new Date(partner.until + 'T23:59:59') >= new Date());
-  const banner = (item, kind, extra) => '<aside class="' + kind + '" aria-label="Реклама">'
-    + (item.image ? '<div class="bn-pic"><img src="' + esc(item.image) + '" alt="" loading="lazy"></div>' : '')
-    + '<div class="bn-text"><p class="bn-top">Реклама<span class="bn-badge">' + esc(item.badge || '') + '</span></p><p class="bn-title">' + esc(item.title || '') + '</p><p class="bn-note">' + esc(item.note || '')
-    + '</p><div class="bn-actions"><a class="bn-btn" href="' + esc(/^https:\/\//.test(item.url || '') ? item.url : 'https://www.yh-ua.com') + '" target="_blank" rel="sponsored noopener">' + esc(item.button || 'Детальніше') + '</a>' + extra + '</div></div></aside>';
-  const phone = shop.phone && shop.phoneHref ? '<a class="bn-link" href="' + esc(shop.phoneHref) + '">' + esc(shop.phone) + '</a>' : '';
-  root.innerHTML = banner(shop, 'bn-shop', phone) + (partnerActive
-    ? banner(partner, 'bn-ad', '')
-    : '<div class="bn-free"><span>Тут може бути реклама вашого бізнесу.</span><button type="button" data-open-ad-contact>Розмістити рекламу</button></div>');
+  const config = await fetch('banners.json?v=2', { cache: 'no-store' }).then((response) => response.json());
+  const actual = (ad) => ad.title && (!ad.until || new Date(ad.until + 'T23:59:59') >= new Date());
+  const card = (ad) => {
+    const site = /^https:\/\//.test(ad.url || '') ? ad.url : '';
+    const tel = /^tel:\+?\d+$/.test(ad.phoneHref || '') ? ad.phoneHref : '';
+    const main = site || tel;
+    return '<div class="bn-ad">' + (ad.image ? '<div class="bn-pic"><img src="' + esc(ad.image) + '" alt=""></div>' : '')
+      + '<div class="bn-text"><p class="bn-top">Реклама<span class="bn-badge">' + esc(ad.badge || '') + '</span></p><p class="bn-title">' + esc(ad.title) + '</p><p class="bn-note">' + esc(ad.note || '') + '</p><div class="bn-actions">'
+      + (main ? '<a class="bn-btn" href="' + esc(main) + '"' + (site ? ' target="_blank"' : '') + ' rel="sponsored noopener">' + esc(ad.button || 'Детальніше') + '</a>' : '')
+      + (tel ? '<a class="bn-link" href="' + esc(tel) + '">' + esc(ad.phone || '') + '</a>' : '') + '</div></div></div>';
+  };
+  root.innerHTML = (config.slots || []).map((slot) => {
+    const ads = (slot.ads || []).filter(actual).slice(0, 2);
+    if (!ads.length) return '<div class="bn-free"><span>Тут може бути реклама вашого бізнесу.</span><button type="button" data-open-ad-contact>Розмістити рекламу</button></div>';
+    return '<aside class="bn-slot" aria-label="Реклама"><div class="bn-track">' + ads.map(card).join('') + '</div>'
+      + (ads.length > 1 ? '<div class="bn-dots">' + ads.map((ad, index) => '<button type="button" aria-label="Реклама ' + (index + 1) + ' з ' + ads.length + ': ' + esc(ad.title) + '"></button>').join('') + '</div>' : '') + '</aside>';
+  }).join('');
+  root.querySelectorAll('.bn-slot').forEach(startCarousel);
   root.querySelectorAll('[data-open-ad-contact]').forEach((button) => button.addEventListener('click', () => $('ad-contact-dialog')?.showModal()));
 }
 const adDialog = $('ad-contact-dialog');
@@ -572,6 +579,31 @@ $('ad-contact-form')?.addEventListener('submit', (event) => {
     note.textContent = 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.';
   }).finally(() => { submit.disabled = false; });
 });
+// Змінює рекламу раз на 7 секунд, доки людина не торкнеться банера. Гортається й пальцем.
+function startCarousel(slot) {
+  const track = slot.querySelector('.bn-track');
+  const dots = [...slot.querySelectorAll('.bn-dots button')];
+  if (dots.length < 2) return;
+  let index = 0;
+  const mark = () => {
+    index = Math.min(dots.length - 1, Math.round(track.scrollLeft / track.clientWidth));
+    dots.forEach((dot, at) => dot.setAttribute('aria-current', String(at === index)));
+    [...track.children].forEach((ad, at) => { ad.inert = at !== index; });
+  };
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const show = (at) => track.scrollTo({ left: at * track.clientWidth, behavior: still ? 'auto' : 'smooth' });
+  let hovered = false;
+  const timer = still ? 0 : setInterval(() => { if (!hovered && !document.hidden) show((index + 1) % dots.length); }, 7000);
+  const stop = () => clearInterval(timer);
+  dots.forEach((dot, at) => dot.addEventListener('click', () => { stop(); show(at); }));
+  track.addEventListener('scroll', mark, { passive: true });
+  slot.addEventListener('pointerenter', () => { hovered = true; });
+  slot.addEventListener('pointerleave', () => { hovered = false; });
+  slot.addEventListener('touchstart', stop, { passive: true });
+  slot.addEventListener('focusin', stop);
+  window.addEventListener('resize', () => track.scrollTo({ left: index * track.clientWidth }));
+  mark();
+}
 renderBanners().catch((error) => console.warn('Banner config unavailable', error));
 
 loadSnapshot().then(() => {
