@@ -3,77 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Графіки погодинних відключень · СВІТЛО В ВАШОМУ ДОМІ">
-  <title>СВІТЛО В ВАШОМУ ДОМІ · Графіки відключень</title>
+  <meta name="description" content="Введіть адресу й дізнайтеся, коли сьогодні вимкнуть світло. Дані Хмельницькобленерго та Укрзалізниці.">
+  <title>Світло в вашому домі: графік відключень за адресою</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=sync1">
-  <link rel="stylesheet" href="banner-styles.css?v=1">
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=d1">
+  <link rel="stylesheet" href="banner-styles.css?v=d1">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="#top" aria-label="На головну"><img class="brand-logo" src="https://www.yh-ua.com/wp-content/uploads/2026/03/%D0%97%D0%BE%D0%BB%D0%BE%D1%82%D0%B5-%D0%BB%D0%BE%D0%B3%D0%BE-%D0%B7-%D0%BF%D0%B5%D1%80%D0%B5%D0%BF%D0%BB%D0%B5%D1%82%D0%B5%D0%BD%D0%B8%D0%BC%D0%B8-%D0%BB%D1%96%D1%82%D0%B5%D1%80%D0%B0%D0%BC%D0%B81.png" alt="YOUR HOME" width="48" height="48"><span><b>Світло</b><small>в вашому домі</small></span></a>
-      <div class="top-actions"><button class="theme-button" id="theme-toggle" type="button">Темна тема</button><span class="prototype-badge">YOUR HOME</span></div>
+      <a class="brand" href="/">Світло <span>в вашому домі</span></a>
+      <div class="top-actions"><button class="theme-button" id="theme-toggle" type="button">Темна тема</button><a href="https://www.yh-ua.com" aria-label="YOUR HOME, магазин для дому"><img class="brand-logo" src="https://www.yh-ua.com/wp-content/uploads/2026/03/%D0%97%D0%BE%D0%BB%D0%BE%D1%82%D0%B5-%D0%BB%D0%BE%D0%B3%D0%BE-%D0%B7-%D0%BF%D0%B5%D1%80%D0%B5%D0%BF%D0%BB%D0%B5%D1%82%D0%B5%D0%BD%D0%B8%D0%BC%D0%B8-%D0%BB%D1%96%D1%82%D0%B5%D1%80%D0%B0%D0%BC%D0%B81.png" alt="" width="44" height="44"></a></div>
     </header>
 
-    <section class="hero" id="top">
-      <div class="eyebrow">Графіки погодинних відключень</div>
-      <h1>Перевірте свою адресу</h1>
-      <p class="hero-copy">Оберіть населений пункт і адресу, щоб побачити свою чергу, надавача послуг та години відключень.</p>
-      <div class="status-note"><span class="status-dot"></span> Дані синхронізовані з офіційними джерелами.</div>
-    </section>
-
-    <section class="address-card" aria-labelledby="address-title">
-      <div class="section-heading">
-        <div>
-          <h2 id="address-title">Для початку виберіть адресу</h2>
-        </div>
-        <span class="step-count">1 / 1</span>
-      </div>
+    <section class="finder" id="top">
+      <h1>Коли у вас вимкнуть світло?</h1>
+      <p>Введіть адресу, і ми покажемо чергу та години відключень на сьогодні.</p>
       <form id="address-form" novalidate>
         <label>Область
           <div class="combobox-wrap">
-            <input id="region" role="combobox" autocomplete="off" aria-controls="region-options" aria-expanded="false" placeholder="Введіть область" required>
+            <input id="region" role="combobox" autocomplete="off" aria-controls="region-options" aria-expanded="false" placeholder="Оберіть" required>
             <div class="suggestions" id="region-options" role="listbox"></div>
           </div>
         </label>
         <label>Населений пункт
           <div class="combobox-wrap">
-            <input id="settlement" role="combobox" autocomplete="off" aria-controls="settlement-options" aria-expanded="false" placeholder="Введіть населений пункт" required>
+            <input id="settlement" role="combobox" autocomplete="off" aria-controls="settlement-options" aria-expanded="false" placeholder="Місто чи село" required>
             <div class="suggestions" id="settlement-options" role="listbox"></div>
           </div>
         </label>
         <label>Вулиця
           <div class="combobox-wrap">
-            <input id="street" role="combobox" autocomplete="off" aria-controls="street-options" aria-expanded="false" placeholder="Введіть вулицю" required disabled>
+            <input id="street" role="combobox" autocomplete="off" aria-controls="street-options" aria-expanded="false" placeholder="Назва вулиці" required disabled>
             <div class="suggestions" id="street-options" role="listbox"></div>
           </div>
         </label>
         <label>Номер будинку
           <div class="combobox-wrap">
-            <input id="house" role="combobox" autocomplete="off" aria-controls="house-options" aria-expanded="false" placeholder="Введіть номер" required disabled>
+            <input id="house" role="combobox" autocomplete="off" aria-controls="house-options" aria-expanded="false" placeholder="Номер" required disabled>
             <div class="suggestions" id="house-options" role="listbox"></div>
           </div>
         </label>
-        <button class="primary-button" type="submit">Показати графік <span>↻</span></button>
+        <button class="primary-button" type="submit">Показати графік</button>
       </form>
       <p class="form-error" id="form-error" role="alert" hidden>Оберіть вулицю та номер будинку.</p>
     </section>
 
     <section class="result-card" id="result" aria-live="polite" hidden>
-      <div class="result-topline">
-        <div>
-          <div class="eyebrow">Результат перевірки</div>
-          <h2 id="result-address"></h2>
-        </div>
-        <span class="freshness" id="freshness">Дані оновлено</span>
-      </div>
+      <div class="place"><h2 id="result-address"></h2><button class="text-button" id="change-address" type="button">Змінити адресу</button></div>
       <div id="result-body"></div>
-      <div class="result-actions">
-        <button class="text-button" id="change-address" type="button">Змінити адресу</button>
-      </div>
     </section>
 
     <section id="banners-root" class="banners-root" aria-label="Реклама"></section>
@@ -92,11 +72,11 @@
     </dialog>
 
     <footer>
-      <span>Інформаційний сервіс. Не є оператором електромережі.</span>
-      <span>Дані можуть змінюватися протягом дня.</span>
+      <span>Це інформаційний сервіс магазину <a href="https://www.yh-ua.com" style="white-space:nowrap">YOUR HOME</a>, а не оператор електромережі.</span>
+      <span>Графік може змінитися протягом дня.</span>
     </footer>
   </main>
 
-  <script src="app-static.js?v=sync1"></script>
+  <script src="app-static.js?v=d1"></script>
 </body>
 </html>

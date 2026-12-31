@@ -1,30 +1,19 @@
-/* Перенесено дослівно з блоку «БАНЕРИ» у bannery.html. */
-.bn-wrap{container-type:inline-size}
-.bn{--bn-bg:#fff;--bn-ink:#1b2430;--bn-mute:#56616e;--bn-line:#d9dfde;--bn-btn:#23346b;--bn-btn-ink:#fff;
-  display:grid;grid-template-rows:150px auto;min-height:390px;box-sizing:border-box;overflow:hidden;border-radius:20px;border:1px solid var(--bn-line);background:var(--bn-bg);color:var(--bn-ink);font-family:Onest,system-ui,sans-serif;line-height:1.4}
-.bn *{box-sizing:border-box}
-.bn-shop{--bn-bg:#1b2a5c;--bn-ink:#fff;--bn-mute:#cbd4ec;--bn-line:#1b2a5c;--bn-btn:#fbdf83;--bn-btn-ink:#2a2208}
-[data-theme="dark"] .bn-ad{--bn-bg:#1b222d;--bn-ink:#e8ecf1;--bn-mute:#a6b0bd;--bn-line:#2e3846;--bn-btn:#fbdf83;--bn-btn-ink:#2a2208}
-[data-theme="dark"] .bn-shop{--bn-line:#3a4f92}
-.bn-text{padding:18px 20px 20px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;min-width:0}
-.bn-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:var(--bn-mute)}
-.bn-badge{padding:3px 10px;border-radius:8px;background:var(--bn-btn);color:var(--bn-btn-ink);font-weight:600}
-.bn-badge:empty{display:none}
-.bn-title{margin:0;font-size:25px;font-weight:700;line-height:1.15;letter-spacing:-.015em;text-wrap:balance}
-.bn-note{margin:0;font-size:16px;color:var(--bn-mute);text-wrap:pretty}
-.bn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:6px}
-.bn-btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border:0;border-radius:12px;background:var(--bn-btn);color:var(--bn-btn-ink);font:600 16px/1.2 Onest,system-ui,sans-serif;text-decoration:none;cursor:pointer}
-.bn-btn:hover{filter:brightness(1.08);color:var(--bn-btn-ink)}
-.bn-link{display:inline-flex;align-items:center;min-height:46px;color:var(--bn-ink);font-size:16px;font-weight:500;text-decoration:none;white-space:nowrap}
-.bn-link:hover{text-decoration:underline;color:var(--bn-ink)}
-.bn a:focus-visible,.bn button:focus-visible{outline:3px solid #7fa6ea;outline-offset:3px}
-.bn-pic{position:relative;min-height:0;overflow:hidden}
-.bn-pic>img,.bn-pic>svg{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover}
-.bn-free .bn-pic{background:#e4e9f2}
-[data-theme="dark"] .bn-free .bn-pic{background:#26303e}
-@container (min-width:640px){
-  .bn{grid-template-rows:none;grid-template-columns:minmax(0,1fr) 49%;min-height:228px}
-  .bn-text{padding:24px}
-  .bn-pic{order:2}
-}
-@container (min-width:960px){.bn{grid-template-columns:minmax(0,1fr) 44%}.bn-title{font-size:32px}.bn-text{padding:26px 36px}}
+/* Реклама: одна велика картка магазину і рядок для партнера */
+.banners-root{display:grid;gap:16px;padding:8px 0 20px}
+.bn-shop,.bn-ad{display:grid;overflow:hidden;border-radius:6px;background:var(--band)}
+.bn-pic{position:relative;aspect-ratio:1.56}
+.bn-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:0 50%}
+.bn-text{padding:22px 24px 26px}
+.bn-top{color:var(--soft);font-size:15px}
+.bn-badge:not(:empty){margin-left:10px;padding:2px 8px;border-radius:3px;background:var(--now);color:#fff;font-weight:700}
+[data-theme="dark"] .bn-badge:not(:empty){color:#0e1524}
+.bn-title{margin-top:4px;font-size:clamp(26px,3.4vw,38px);font-weight:700;line-height:1.1;letter-spacing:-.01em;text-wrap:balance}
+.bn-note{margin-top:8px;color:var(--soft);font-size:18px}
+.bn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin-top:18px}
+.bn-btn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border:0;border-radius:4px;background:var(--act);color:var(--act-ink);font-size:17px;font-weight:700;text-decoration:none}
+.bn-btn:hover{filter:brightness(1.15)}
+.bn-link{display:inline-flex;align-items:center;min-height:48px;font-size:18px;font-weight:600;text-decoration:none}
+.bn-link:hover{text-decoration:underline}
+.bn-free{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 24px;padding:14px 0;border-top:1px solid var(--rule);color:var(--soft)}
+.bn-free button{padding:10px 0;border:0;background:none;color:var(--ink);font-weight:700;text-decoration:underline;text-underline-offset:4px}
+@media (min-width:760px){.bn-shop,.bn-ad{grid-template-columns:minmax(0,44%) minmax(0,1fr)}.bn-pic{width:100%;min-height:100%;max-height:300px}.bn-text{align-self:center;padding:28px 36px}}
