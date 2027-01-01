@@ -328,11 +328,11 @@ const getMeta = async (env, key) => (await env.DB.prepare('SELECT value FROM met
 const setMeta = (env, key, value) => env.DB.prepare('INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2').bind(key, value).run();
 
 async function setupBot(env) {
-  const url = env.BOT_URL + '/tg/hook', mark = url + '#6';
+  const url = env.BOT_URL + '/tg/hook', mark = url + '#7';
   if (!env.BOT_URL || (await getMeta(env, 'hook')) === mark) return;
   const hook = await telegram(env, 'setWebhook', { url, secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
   if (!hook.ok) { console.error('setWebhook', hook.status); return; }
-  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відключення сьогодні' }, { command: 'before', description: 'За скільки нагадати' }, { command: 'time', description: 'Години для нагадувань' }, { command: 'code', description: 'Активувати код із сайту' }, { command: 'stop', description: 'Вимкнути нагадування' }] });
+  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відключення сьогодні' }, { command: 'before', description: 'За скільки нагадати' }, { command: 'time', description: 'Час нагадування про графік' }, { command: 'code', description: 'Активувати код із сайту' }, { command: 'stop', description: 'Вимкнути нагадування' }] });
   await setMeta(env, 'hook', mark);
   if ((await getMeta(env, 'photo')) === 'ok') return;
   const form = new FormData();
@@ -486,7 +486,7 @@ const mySettings = async (env, chat) => { const row = await env.DB.prepare('SELE
 const two = (hour) => String(hour).padStart(2, '0') + ':00';
 const hoursName = ([a, b]) => (a === 0 && b === 24 ? 'протягом усієї доби' : 'з ' + two(a) + ' до ' + two(b));
 const queueKeys = (board, offered, mine) => offered.filter((q) => board[q]).map((q) => [{ text: (mine.includes(q) ? '✓ ' : '') + board[q].button, callback_data: 'q' + q }]);
-const SETTINGS = [[{ text: 'За скільки нагадати', callback_data: 'a' }], [{ text: 'Години для нагадувань', callback_data: 't' }]];
+const SETTINGS = [[{ text: 'За скільки нагадати', callback_data: 'a' }], [{ text: 'Час нагадування про графік', callback_data: 't' }]];
 
 async function follow(env, chat, queue, until, board, nowMs) {
   const { ahead, hours } = await mySettings(env, chat);
