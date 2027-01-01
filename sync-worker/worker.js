@@ -511,6 +511,10 @@ const askTime = async (env, chat) => ({ text: 'У які години надси
 const askAhead = async (env, chat) => ({ text: 'За скільки до відключення нагадати?', reply_markup: { inline_keyboard: aheadKeys((await mySettings(env, chat)).ahead) } });
 const lifeText = ({ hours, paid }, nowMs) => (paid >= ALWAYS ? 'Нагадування працюють автоматично, без оплати.' : paid > nowMs ? 'Автоматичні нагадування оплачено до ' + dayName(kyivDate(paid)) + '.' : 'Бот працює до завтра, ' + two(restartHour(hours)) + '. Потім його треба перезапустити.');
 
+const CODE_KEY = [{ text: 'Активувати за номером або кодом', callback_data: 'c' }];
+// Кнопку, що ділиться номером, Telegram показує лише внизу, на місці клавіатури.
+const askCode = (env, chat, nowMs) => send(env, { chat_id: chat, text: 'Натисніть кнопку «Поділитися номером» внизу екрана, під полем для повідомлення.\n\nЯкщо на сайті ви не вказували телефон, надішліть сюди код зі сторінки оплати.', reply_markup: { keyboard: [[{ text: 'Поділитися номером', request_contact: true }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'Або введіть код' } }, nowMs);
+
 // Головний екран: відключення на сьогодні й налаштування людини.
 async function home(env, chat, board, nowMs) {
   const mine = await myQueues(env, chat, nowMs), settings = await mySettings(env, chat);
@@ -518,7 +522,7 @@ async function home(env, chat, board, nowMs) {
   return {
     text: 'Сьогодні, ' + dayName(kyivDate(nowMs)) + '\n\n' + mine.map((x) => hoursText(board[x.queue] || { name: 'Черга', slots: null })).join('\n\n')
       + '\n\nНагадаю за ' + AHEAD[settings.ahead] + ' до відключення, ' + hoursName(settings.hours) + '.\n' + lifeText(settings, nowMs),
-    reply_markup: { inline_keyboard: [...aheadKeys(settings.ahead), SETTINGS[1], toSite()] },
+    reply_markup: { inline_keyboard: [...aheadKeys(settings.ahead), SETTINGS[1], ...(settings.paid >= ALWAYS ? [] : [CODE_KEY]), toSite()] },
   };
 }
 // Вмикає збережені черги ще на день.
@@ -601,7 +605,8 @@ async function botTap(env, tap, nowMs) {
   await answer();
   const range = data.match(/^t(\d{1,2})-(\d{1,2})$/), from = data.match(/^tf(\d{1,2})?$/);
   const ahead = data.match(/^a(\d+)$/);
-  if (data === 'r') await edit(await restart(env, chat, await todayBoard(env, nowMs), nowMs));
+  if (data === 'c') await askCode(env, chat, nowMs);
+  else if (data === 'r') await edit(await restart(env, chat, await todayBoard(env, nowMs), nowMs));
   else if (data === 'a') await send(env, { chat_id: chat, ...(await askAhead(env, chat)) }, nowMs);
   else if (ahead && AHEAD[ahead[1]]) {
     const minutes = Number(ahead[1]), board = await todayBoard(env, nowMs), today = kyivDate(nowMs);
@@ -635,7 +640,7 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   let [command, payload = ''] = String(message.text || '').trim().split(/\s+/);
   const byCode = command === '/start' ? payload.match(/^p_([2-9A-Z]{10})(?:_(.+))?$/) : String(message.text || '').trim().toUpperCase().replace(/[\s-]/g, '').match(/^([2-9A-Z]{10})$/);
   if (command === '/code') {
-    return void (await send(env, { chat_id: chat, text: 'Якщо ви вказали на сайті телефон, натисніть «Поділитися номером». Якщо ні, надішліть сюди код зі сторінки оплати.', reply_markup: { keyboard: [[{ text: 'Поділитися номером', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } }, nowMs));
+    return void (await askCode(env, chat, nowMs));
   }
   if (message.contact) {
     const mineOnly = message.contact.user_id === message.from?.id, phone = phoneDigits(message.contact.phone_number);
@@ -680,7 +685,7 @@ async function botUpdate(env, update, nowMs = Date.now()) {
     for (const x of mine) if (offered.includes(x.queue)) await follow(env, chat, x.queue, nowMs + WEEK, board, nowMs);
     return void (await say(head + offered.map((q) => hoursText(board[q])).join('\n\n') + '\n\nДля якої черги надсилати нагадування? Можна вибрати кілька.', [...queueKeys(board, offered, mine.map((x) => x.queue)), ...SETTINGS, toSite()]));
   }
-  if (!mine.length) return void (await say('Знайдіть на сайті свою адресу й натисніть «Сповіщати в Telegram». Бот покаже години відключень на сьогодні й нагадає про них.', [toSite()]));
+  if (!mine.length) return void (await say('Знайдіть на сайті свою адресу й натисніть «Сповіщати в Telegram». Бот покаже години відключень на сьогодні й нагадає про них.', [CODE_KEY, toSite()]));
   await send(env, { chat_id: chat, ...(await restart(env, chat, board, nowMs)) }, nowMs);
 }
 
