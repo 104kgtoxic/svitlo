@@ -73,6 +73,15 @@ button{cursor:pointer}
 .status-line{margin-top:2px;font-size:clamp(42px,7.4vw,84px);font-weight:700;line-height:1.04;letter-spacing:-.02em;text-wrap:balance}
 .status-left{margin-top:8px;color:var(--soft);font-size:clamp(18px,2.2vw,22px)}
 
+/* Сьогодні / завтра */
+.day-tabs{display:flex;gap:28px;margin-top:14px}
+.day-tabs button{min-height:44px;padding:0;border:0;border-bottom:3px solid transparent;background:none;color:var(--soft);font-size:18px}
+.day-tabs button:hover{color:var(--ink)}
+.day-tabs [aria-pressed="true"]{border-color:var(--off);color:var(--ink);font-weight:700}
+.day-tabs span{font-weight:400}
+.day-tabs+#result-body>.provider:first-child{padding-top:20px}
+.share-note{margin-top:12px;color:var(--soft);white-space:pre-line}
+
 /* Графік доби */
 .day{margin-top:32px}
 .day-parts{display:grid;gap:14px}

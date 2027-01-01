@@ -181,9 +181,9 @@ async function loadUzHouses(streetMeta) {
   }
 }
 
-function uzScheduleForToday(queue) {
+function uzScheduleFor(queue, offset) {
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const intervals = queue?.schedule?.[dayNames[new Date(kyivDateParts() + 'T12:00:00Z').getUTCDay()]] || [];
+  const intervals = queue?.schedule?.[dayNames[new Date(kyivDateParts(offset) + 'T12:00:00Z').getUTCDay()]] || [];
   const slots = Array.from({ length: 48 }, () => 0);
   intervals.forEach((interval) => {
     const match = String(interval).match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
@@ -212,7 +212,7 @@ async function findUzAssignments(streetMeta, houseValue) {
       supplier_slug: 'ukrzaliznytsia',
       queue: queue.number,
       source: 'energy.uz.gov.ua',
-      uzSchedule: uzScheduleForToday(queue),
+      uzSchedule: [uzScheduleFor(queue, 0), uzScheduleFor(queue, 1)],
     }));
   } catch (error) {
     console.warn('UZ address lookup unavailable', error);
@@ -300,18 +300,9 @@ function houseItems(query) {
     });
 }
 
-function currentSchedule(queue) {
-  return snapshot?.schedules?.[`${kyivDateParts()}|${queue}`] || null;
-}
-
-function tomorrowSchedule(queue, assignment) {
-  if (assignment?.uzSchedule?.tomorrow && Array.isArray(assignment.uzSchedule.tomorrow)) {
-    return { ...assignment.uzSchedule, today: assignment.uzSchedule.tomorrow };
-  }
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const day = tomorrow.toISOString().slice(0, 10);
-  return snapshot?.schedules?.[`${day}|${queue}`] || null;
+// day: 0 = сьогодні, 1 = завтра
+function scheduleFor(item, day) {
+  return item.uzSchedule ? item.uzSchedule[day] : snapshot?.schedules?.[`${kyivDateParts(day)}|${item.queue}`] || null;
 }
 
 // 48 проміжків по 30 хвилин: 1 = світла немає
@@ -371,10 +362,10 @@ function calendarStamp(minutes) {
   return new Date(guess - offset).toISOString().replace(/[-:]|\.\d{3}/g, '');
 }
 
-function reminderLink(start, end, queue) {
-  if (start * 30 <= minuteOfDay()) return '';
-  const from = calendarStamp(start * 30);
-  const to = calendarStamp(end * 30);
+function reminderLink(start, end, queue, day) {
+  if (!day && start * 30 <= minuteOfDay()) return '';
+  const from = calendarStamp(day * 1440 + start * 30);
+  const to = calendarStamp(day * 1440 + end * 30);
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
   const href = apple
     ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
@@ -409,20 +400,30 @@ function renderWeeklyStatus(ranges) {
   return '<p class="status-line">' + line + '</p>';
 }
 
+function dateLabel(day, options) {
+  return new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', ...options }).format(new Date(kyivDateParts(day) + 'T12:00:00Z'));
+}
+
+function renderTomorrowStatus(ranges) {
+  return '<p class="status-line">' + (ranges.length ? 'Графік на завтра' : 'За графіком завтра відключень немає') + '</p>';
+}
+
 function renderSchedule(item) {
-  const schedule = item.uzSchedule || currentSchedule(item.queue);
+  const day = shownDay;
+  const dayName = day ? 'завтра' : 'сьогодні';
+  const schedule = scheduleFor(item, day);
   const name = '<p class="provider-name"><b>Черга ' + esc(item.queue) + '</b>, ' + esc(providerLabel(item)) + '</p>';
   const checked = checkedLabel();
   if (!schedule && !checked) {
     return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p></section>';
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
-    return '<section class="provider">' + name + '<p class="status-line">Графіка на сьогодні ще немає</p><p class="no-schedule">Оператор його не опублікував. Ми перевіряємо кожні 15 хвилин, і графік з’явиться тут сам.'
+    return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував. Ми перевіряємо кожні 15 хвилин, і графік з’явиться тут сам.'
       + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
-  const currentHour = Math.floor(minuteOfDay() / 60);
+  const currentHour = day ? -1 : Math.floor(minuteOfDay() / 60);
   const parts = ['Ніч', 'Ранок', 'День', 'Вечір'].map((title, index) => '<div class="part"><h4>' + title + '</h4><ol>'
     + Array.from({ length: 6 }, (_, offset) => hourCell(index * 6 + offset, slots, possible, currentHour)).join('') + '</ol></div>').join('');
   const ranges = outageRanges(slots);
@@ -431,20 +432,68 @@ function renderSchedule(item) {
   const legend = '<ul class="legend"><li><i class="key on"></i>Світло є</li><li><i class="key off"></i>Світла немає</li>'
     + (hasHalf ? '<li><i class="key half"></i>Немає пів години</li>' : '')
     + (hasMaybe ? '<li><i class="key possible"></i>Можливе відключення</li>' : '')
-    + '<li><i class="key now"></i>Поточна година</li></ul>';
-  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue) + '</p>').join('') + '</div>'
-    + (ranges.some(([start]) => start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
-  const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return '<section class="provider">' + name + (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots))
-    + '<div class="day" role="group" aria-label="Графік на сьогодні, ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
-    + '<p class="checked">Графік на сьогодні, ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
+    + (day ? '' : '<li><i class="key now"></i>Поточна година</li>') + '</ul>';
+  const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue, day) + '</p>').join('') + '</div>'
+    + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
+  const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
+  return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
+    + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
+    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
 }
 
 function providerLabel(item) {
   return item.operator || item.supplier_name || 'надавач не вказаний';
 }
 
+let shownDay = 0;
+let shownAssignments = [];
+
+function renderDays() {
+  $('day-tabs').innerHTML = ['Сьогодні', 'Завтра'].map((title, day) => '<button type="button" data-day="' + day + '" aria-pressed="' + (day === shownDay) + '">'
+    + title + '<span>, ' + dateLabel(day, { day: 'numeric', month: 'long' }) + '</span></button>').join('');
+}
+
+$('day-tabs').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-day]');
+  if (!button) return;
+  shownDay = Number(button.dataset.day);
+  renderResult(shownAssignments, $('result-address').textContent);
+  $('day-tabs').querySelector('[aria-pressed="true"]').focus();
+});
+
+// Надсилаємо чергу й години, а не адресу людини.
+function shareText() {
+  const title = 'Графік на ' + (shownDay ? 'завтра' : 'сьогодні') + ', ' + dateLabel(shownDay, { day: 'numeric', month: 'long' });
+  const lines = shownAssignments.map((item) => {
+    const schedule = scheduleFor(item, shownDay);
+    const ranges = schedule?.today?.length ? outageRanges(scheduleSlots(schedule)) : null;
+    return 'Черга ' + item.queue + ', ' + providerLabel(item) + ': '
+      + (!ranges ? 'графіка ще немає' : (ranges.length ? 'без світла ' + ranges.map(([start, end]) => slotLabel(start) + '–' + slotLabel(end)).join(', ') : 'відключень немає'));
+  });
+  return [title, ...lines, 'Графік за вашою адресою: https://svitlo.yh-ua.com'].join('\n');
+}
+
+$('share').addEventListener('click', async () => {
+  const text = shareText();
+  const note = $('share-note');
+  note.hidden = true;
+  if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ text }); return; } catch (error) { if (error.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    note.textContent = 'Скопійовано. Вставте в повідомлення.';
+  } catch {
+    note.textContent = text;
+  }
+  note.hidden = false;
+});
+
 function renderResult(assignments, addressLabel) {
+  shownAssignments = assignments;
+  $('share').hidden = $('day-tabs').hidden = !assignments.length;
+  $('share-note').hidden = true;
+  renderDays();
   $('result-address').textContent = addressLabel;
   document.body.classList.add('has-result');
   $('result-body').innerHTML = assignments.length
@@ -452,8 +501,46 @@ function renderResult(assignments, addressLabel) {
     : '<div class="address-warning"><strong>Не знайшли чергу для цього номера</strong><span>Оператор не вказав її у своїх списках. Перевірте номер будинку або зателефонуйте в обленерго.</span></div>';
 }
 
+// Адреса зберігається лише в цьому браузері.
+const savedAddress = {
+  get() { try { return JSON.parse(localStorage.getItem('svitlo-address')); } catch { return null; } },
+  set(value) { try { localStorage.setItem('svitlo-address', JSON.stringify(value)); } catch {} },
+};
+let showTicket = 0;
+
+function showLoading(saved) {
+  $('result-address').textContent = `${saved.settlement}, ${saved.street}, ${saved.house}`;
+  $('share').hidden = $('day-tabs').hidden = true;
+  $('result-body').innerHTML = '<p class="no-schedule">Завантажуємо графік…</p>';
+  document.body.classList.add('has-result');
+  result.hidden = false;
+}
+
+function showForm() {
+  showTicket += 1;
+  document.body.classList.remove('has-result');
+  result.hidden = true;
+}
+
+async function restoreAddress(saved) {
+  const ticket = showTicket;
+  const city = snapshot.settlements.find((item) => item.label === saved.settlement);
+  if (!city) return showForm();
+  settlement.value = city.label;
+  await selectSettlement(city);
+  if (ticket !== showTicket) return;
+  const streetItem = liveStreets.find((item) => item.label === saved.street);
+  if (!streetItem) return showForm();
+  street.value = streetItem.label;
+  await selectStreet(streetItem);
+  if (ticket !== showTicket) return;
+  house.value = saved.house;
+  await showSelectedAddress(saved.house);
+}
+
 async function showSelectedAddress(houseValue) {
   if (!selectedSettlement || !selectedStreet || !houseValue) return;
+  const ticket = ++showTicket;
   $('form-error').hidden = true;
   const addressLabel = `${selectedSettlement.label}, ${selectedStreetLabel}, ${houseValue}`;
   selectedAddress = { settlement: selectedSettlement.katottg, street: selectedStreet, house: houseValue, label: addressLabel };
@@ -462,7 +549,10 @@ async function showSelectedAddress(houseValue) {
   uzAssignments.forEach((item) => {
     if (!assignments.some((existing) => existing.supplier_slug === item.supplier_slug && existing.queue === item.queue)) assignments.push(item);
   });
+  if (ticket !== showTicket) return;
+  shownDay = 0;
   renderResult(assignments, addressLabel);
+  if (assignments.length) savedAddress.set({ settlement: selectedSettlement.label, street: selectedStreetLabel, house: houseValue });
   result.hidden = false;
   window.scrollTo({ top: 0 });
 }
@@ -473,14 +563,15 @@ async function refreshLiveData() {
   refreshInFlight = true;
   try {
     if (!snapshot) await loadSnapshot(); else await loadSchedules();
-    if (!selectedAddress || !selectedStreet || !house.value) return;
+    if (result.hidden || !selectedAddress || !selectedStreet || !house.value) return;
+    const ticket = showTicket;
     const addressLabel = selectedAddress.label;
     const assignments = [...(snapshot?.assignments?.[`${selectedStreet}|${house.value}`] || [])];
     const uzAssignments = await findUzAssignments(selectedStreetMeta, house.value);
     uzAssignments.forEach((item) => {
       if (!assignments.some((existing) => existing.supplier_slug === item.supplier_slug && existing.queue === item.queue)) assignments.push(item);
     });
-    renderResult(assignments, addressLabel);
+    if (ticket === showTicket) renderResult(assignments, addressLabel);
   } catch (error) {
     console.warn('Automatic outage refresh unavailable', error);
   } finally {
@@ -496,7 +587,7 @@ setupCombobox(region, $('region-options'), async (query) => regions.filter((item
   result.hidden = true;
 });
 
-setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlements || [], async (item) => {
+async function selectSettlement(item) {
   selectedSettlement = item;
   liveStreets = (snapshot?.streets || []).filter((streetItem) => streetItem.settlement === item.value);
   uzStreetCatalog = await loadUzStreetsForSettlement(item);
@@ -510,10 +601,10 @@ setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlem
   selectedStreetMeta = null;
   resetInput(street, $('street-options'), 'Назва вулиці', false);
   resetInput(house, $('house-options'), 'Після вулиці', true);
-  result.hidden = true;
-});
+}
+setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlements || [], selectSettlement);
 
-setupCombobox(street, $('street-options'), streetItems, async (item) => {
+async function selectStreet(item) {
   selectedStreet = item.value;
   selectedStreetLabel = item.label;
   selectedStreetMeta = item.uz ? item : uzStreetCatalog.find((uzItem) => normalizedStreetLabel(uzItem.label) === normalizedStreetLabel(item.label)) || null;
@@ -522,8 +613,8 @@ setupCombobox(street, $('street-options'), streetItems, async (item) => {
   const knownHouses = new Set(liveHouses.map((houseItem) => houseItem.value));
   uzHouses.forEach((houseItem) => { if (!knownHouses.has(houseItem.value)) liveHouses.push(houseItem); });
   resetInput(house, $('house-options'), 'Номер', false);
-  result.hidden = true;
-});
+}
+setupCombobox(street, $('street-options'), streetItems, selectStreet);
 
 setupCombobox(house, $('house-options'), houseItems, (item) => { house.value = item.label; showSelectedAddress(item.value); }, true);
 
@@ -537,7 +628,7 @@ $('address-form').addEventListener('submit', (event) => {
   showSelectedAddress(house.value);
 });
 
-$('change-address').addEventListener('click', () => { document.body.classList.remove('has-result'); result.hidden = true; window.scrollTo({ top: 0 }); street.focus(); });
+$('change-address').addEventListener('click', () => { showForm(); window.scrollTo({ top: 0 }); street.focus(); });
 
 // Кожне рекламне місце з banners.json показує до двох оголошень по черзі.
 async function renderBanners() {
@@ -621,10 +712,15 @@ function startCarousel(slot) {
 }
 renderBanners().catch((error) => console.warn('Banner config unavailable', error));
 
+const saved = savedAddress.get();
+if (saved?.settlement && saved.street && saved.house) showLoading(saved);
+
 loadSnapshot().then(() => {
   region.value = regions[0].label;
   resetInput(settlement, $('settlement-options'), 'Місто чи село', false);
+  if (saved?.house && showTicket === 0) return restoreAddress(saved);
 }).catch(() => {
+  showForm();
   $('form-error').textContent = 'Дані тимчасово недоступні. Спробуйте оновити сторінку.';
   $('form-error').hidden = false;
 });

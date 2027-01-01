@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=d9">
-  <link rel="stylesheet" href="banner-styles.css?v=d9">
+  <link rel="stylesheet" href="styles.css?v=d10">
+  <link rel="stylesheet" href="banner-styles.css?v=d10">
 </head>
 <body>
   <main class="shell">
@@ -52,7 +52,9 @@
     </section>
 
     <section class="result-card" id="result" aria-live="polite" hidden>
-      <div class="place"><h2 id="result-address"></h2><button class="text-button" id="change-address" type="button">Змінити адресу</button></div>
+      <div class="place"><h2 id="result-address"></h2><button class="text-button" id="change-address" type="button">Змінити адресу</button><button class="text-button" id="share" type="button">Поділитися</button></div>
+      <p class="share-note" id="share-note" role="status" hidden></p>
+      <div class="day-tabs" id="day-tabs" role="group" aria-label="День"></div>
       <div id="result-body"></div>
     </section>
 
@@ -77,6 +79,6 @@
     </footer>
   </main>
 
-  <script src="app-static.js?v=d9"></script>
+  <script src="app-static.js?v=d10"></script>
 </body>
 </html>
