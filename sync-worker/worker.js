@@ -364,6 +364,8 @@ function rangesOf(slots) {
 }
 const span = ([a, b]) => clock(a) + '–' + clock(b);
 const dayName = (date) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(date + 'T12:00:00Z'));
+// Дата з роком, якщо він уже інший.
+const farDay = (ms, nowMs) => { const date = kyivDate(ms), year = date.slice(0, 4); return dayName(date) + (year === kyivDate(nowMs).slice(0, 4) ? '' : ' ' + year + ' року'); };
 function kyivMinute(ms) {
   const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)).split(':').map(Number);
   return h * 60 + m;
@@ -515,16 +517,16 @@ async function watchErrors(env, data, nowMs) {
 }
 
 const myQueues = async (env, chat, nowMs) => (await env.DB.prepare('SELECT queue, until FROM subs WHERE chat = ?1 AND (until > ?2 OR EXISTS (SELECT 1 FROM chats WHERE chat = ?1 AND paid > ?2)) ORDER BY queue').bind(chat, nowMs).all()).results;
-const mySettings = async (env, chat) => { const row = await env.DB.prepare('SELECT start, stop, ahead, ahead2, active, paid, asking FROM chats WHERE chat = ?').bind(chat).first(); return row ? { ...row, hours: [row.start, row.stop] } : { hours: DEFAULT_HOURS, ahead: DEFAULT_AHEAD, ahead2: 0, active: 0, paid: 0 }; };
+const mySettings = async (env, chat) => { const row = await env.DB.prepare('SELECT start, stop, ahead, ahead2, active, paid, auto, asking FROM chats WHERE chat = ?').bind(chat).first(); return row ? { ...row, hours: [row.start, row.stop] } : { hours: DEFAULT_HOURS, ahead: DEFAULT_AHEAD, ahead2: 0, auto: 0, active: 0, paid: 0 }; };
 const two = (hour) => String(hour).padStart(2, '0') + ':00';
 const hoursName = ([a, b]) => (a === 0 && b === 24 ? 'протягом усієї доби' : 'з ' + two(a) + ' до ' + two(b));
 const queueKeys = (board, offered, mine) => offered.filter((q) => board[q]).map((q) => [{ text: (mine.includes(q) ? '✓ ' : '') + board[q].button, callback_data: 'q' + q }]);
 const BACK = [{ text: '‹ Назад', callback_data: 'h' }];
 const DONE = [{ text: 'Готово', callback_data: 'g' }];
 // Головне меню: кнопки внизу екрана. Telegram надсилає їхній напис звичайним повідомленням.
-const MENU = { today: 'Відключення сьогодні', clear: 'Очистити чат', ahead: 'Час нагадування про відключення', hours: 'Час нагадування про графік', tasks: 'Мої справи перед відключенням', code: 'Активувати за номером або кодом' };
+const MENU = { today: 'Відключення сьогодні', clear: 'Очистити чат', ahead: 'Час нагадування про відключення', hours: 'Час нагадування про графік', tasks: 'Мої справи перед відключенням', code: 'Активувати за номером або кодом', auto: 'Вимкнути автопоновлення' };
 const TO_MENU = '‹ Назад до меню';
-const menu = ({ paid }, nowMs) => ({ resize_keyboard: true, keyboard: [[MENU.today, MENU.clear], [MENU.ahead], [MENU.hours], ...(paid > nowMs ? [[MENU.tasks]] : []), ...(paid >= ALWAYS ? [] : [[MENU.code]])].map((row) => row.map((text) => ({ text }))) });
+const menu = ({ paid, auto }, nowMs) => ({ resize_keyboard: true, keyboard: [[MENU.today, MENU.clear], [MENU.ahead], [MENU.hours], ...(paid > nowMs ? [[MENU.tasks]] : []), ...(paid > nowMs && auto ? [[MENU.auto]] : []), ...(paid >= ALWAYS ? [] : [[MENU.code]])].map((row) => row.map((text) => ({ text }))) });
 
 async function follow(env, chat, queue, until, board, nowMs) {
   const { ahead, ahead2, hours } = await mySettings(env, chat);
@@ -551,7 +553,7 @@ const askAhead = async (env, chat, nowMs) => {
   return { text: 'За скільки до відключення нагадати?' + (twice ? '\nМожна вибрати один або два варіанти.' : ''), reply_markup: { inline_keyboard: [...aheadKeys(twice ? [ahead, ahead2] : [ahead]), twice ? [{ text: 'Готово', callback_data: 'h' }] : BACK] } };
 };
 const aheadName = ({ ahead, ahead2, paid }, nowMs) => 'за ' + (paid > nowMs && ahead2 ? AHEAD[Math.max(ahead, ahead2)] + ' і за ' + AHEAD[Math.min(ahead, ahead2)] : AHEAD[ahead]);
-const lifeText = ({ hours, paid }, nowMs) => (paid >= ALWAYS ? 'Нагадування працюють автоматично, без оплати.' : paid > nowMs ? 'Автоматичні нагадування оплачено до ' + dayName(kyivDate(paid)) + '.' : 'Бот працює до завтра, ' + two(restartHour(hours)) + '. Потім його треба перезапустити.');
+const lifeText = ({ hours, paid, auto }, nowMs) => (paid >= ALWAYS ? 'Нагадування працюють автоматично, без оплати.' : paid > nowMs ? 'Автоматичні нагадування оплачено до ' + farDay(paid, nowMs) + (auto ? ', далі поновляться самі.' : '.') : 'Бот працює до завтра, ' + two(restartHour(hours)) + '. Потім його треба перезапустити.');
 
 const CODE_KEY = [{ text: 'Активувати за номером або кодом', callback_data: 'c' }];
 // Кнопку, що ділиться номером, Telegram показує лише внизу, на місці клавіатури.
@@ -610,7 +612,7 @@ async function restart(env, chat, board, nowMs) {
 
 // ---- Оплачений місяць ----
 // Оплата проходить на сайті. Замовлення зберігає код і відбиток телефону чи пошти (HMAC), але не самі контакти.
-const PRICE = 35; // грн
+const PRICES = { 1: 35, 3: 96, 6: 174, 12: 312 }; // місяців: грн. Ті самі ціни в public/pay.html і public/tariff.html
 const ALWAYS = Date.UTC(2100, 0, 1); // безкоштовні номери з таблиці free
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const payReady = (env) => botReady(env) && env.PAY_TEST === '1'; // справжню оплату ще не підключено
@@ -628,9 +630,9 @@ function phoneDigits(value) {
   const digits = String(value).replace(/\D/g, '');
   return /^0\d{9}$/.test(digits) ? '38' + digits : /^\d{11,15}$/.test(digits) ? digits : '';
 }
-function monthAfter(ms) {
+function monthsAfter(ms, months) {
   const from = new Date(ms), to = new Date(ms);
-  to.setUTCMonth(to.getUTCMonth() + 1);
+  to.setUTCMonth(to.getUTCMonth() + months);
   if (to.getUTCDate() !== from.getUTCDate()) to.setUTCDate(0); // 31 січня -> 28 лютого
   return to.getTime();
 }
@@ -640,26 +642,27 @@ async function pay(env, request, url, nowMs) {
   if (action === 'new' && request.method === 'POST') {
     const way = body.way, contact = way === 'phone' ? phoneDigits(body.contact) : way === 'email' ? String(body.contact || '').trim().toLowerCase() : '';
     if (!['phone', 'email', 'none'].includes(way) || (way === 'phone' && !contact) || (way === 'email' && !/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(contact))) return json({ error: 'contact' }, 400, 0);
-    const id = crypto.randomUUID();
-    await env.DB.prepare('INSERT INTO orders (id, created, amount, contact, code) VALUES (?, ?, ?, ?, ?)').bind(id, nowMs, PRICE, contact ? await printHex(env, way + ':' + contact) : '', await codeOf(env, id)).run();
-    return json({ id, amount: PRICE, test: true }, 200, 0);
+    const months = Number(body.months), amount = PRICES[months], id = crypto.randomUUID();
+    if (!amount) return json({ error: 'months' }, 400, 0);
+    await env.DB.prepare('INSERT INTO orders (id, created, amount, months, auto, contact, code) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, nowMs, amount, months, body.auto === true ? 1 : 0, contact ? await printHex(env, way + ':' + contact) : '', await codeOf(env, id)).run();
+    return json({ id, amount, test: true }, 200, 0);
   }
   if (action === 'test' && request.method === 'POST') { // тестова оплата без грошей
     await env.DB.prepare('UPDATE orders SET paid = ? WHERE id = ? AND paid = 0').bind(nowMs, String(body.id || '')).run();
   } else if (action !== 'status') return json({ error: 'not_found' }, 404, 0);
   const row = await order(body.id || url.searchParams.get('id'));
   if (!row) return json({ error: 'not_found' }, 404, 0);
-  return json(row.paid ? { paid: true, code: row.code, used: Boolean(row.chat), until: monthAfter(row.paid), test: true } : { paid: false, test: true }, 200, 0);
+  return json(row.paid ? { paid: true, code: row.code, used: Boolean(row.chat), until: monthsAfter(row.paid, row.months), auto: Boolean(row.auto), test: true } : { paid: false, test: true }, 200, 0);
 }
-// Вмикає місяць від дати оплати; якщо попередній ще триває, додає місяць до нього. Повертає текст для людини.
+// Вмикає оплачений строк від дати оплати; якщо попередній ще триває, додає новий до нього. Повертає текст для людини.
 async function activate(env, chat, row, nowMs) {
-  const until = async () => dayName(kyivDate((await mySettings(env, chat)).paid));
+  const until = async () => farDay((await mySettings(env, chat)).paid, nowMs);
   if (!row || !row.paid) return 'Оплату за цим кодом не знайдено. Перевірте код на сторінці оплати.';
   if (row.chat === chat) return 'Цей код ви вже активували. Нагадування оплачено до ' + (await until()) + '.';
   const taken = row.chat ? [] : (await env.DB.prepare('UPDATE orders SET chat = ?1 WHERE id = ?2 AND chat IS NULL RETURNING id').bind(chat, row.id).all()).results;
   if (!taken.length) return 'Цей код уже використано в іншому Telegram.';
   const { paid } = await mySettings(env, chat);
-  await env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead, paid) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (chat) DO UPDATE SET paid = ?5').bind(chat, ...DEFAULT_HOURS, DEFAULT_AHEAD, monthAfter(paid > nowMs ? Math.max(paid, row.paid) : row.paid)).run();
+  await env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead, paid, auto) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (chat) DO UPDATE SET paid = ?5, auto = ?6').bind(chat, ...DEFAULT_HOURS, DEFAULT_AHEAD, monthsAfter(paid > nowMs ? Math.max(paid, row.paid) : row.paid, row.months), row.auto ? row.months : 0).run();
   return 'Оплату отримано. Нагадування приходитимуть автоматично до ' + (await until()) + ', перезапускати бота не треба.';
 }
 
@@ -741,7 +744,7 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   const pressed = words === TO_MENU ? 'today' : Object.keys(MENU).find((key) => MENU[key] === words);
   if (pressed) {
     if (settings.asking) await env.DB.prepare('UPDATE chats SET asking = 0 WHERE chat = ?').bind(chat).run();
-    await botUpdate(env, { message: { ...message, message_id: 0, text: { today: '/start', clear: '/clear', ahead: '/before', hours: '/time', tasks: '/tasks', code: '/code' }[pressed] } }, nowMs);
+    await botUpdate(env, { message: { ...message, message_id: 0, text: { today: '/start', clear: '/clear', ahead: '/before', hours: '/time', tasks: '/tasks', code: '/code', auto: '/autooff' }[pressed] } }, nowMs);
     await telegram(env, 'deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {});
     return;
   }
@@ -757,6 +760,11 @@ async function botUpdate(env, update, nowMs = Date.now()) {
     }
   }
   const byCode = command === '/start' ? payload.match(/^p_([2-9A-Z]{10})(?:_(.+))?$/) : String(message.text || '').trim().toUpperCase().replace(/[\s-]/g, '').match(/^([2-9A-Z]{10})$/);
+  if (command === '/autooff') {
+    await env.DB.prepare('UPDATE chats SET auto = 0 WHERE chat = ?').bind(chat).run();
+    const now = { ...settings, auto: 0 };
+    return void (await send(env, { chat_id: chat, text: settings.auto && settings.paid > nowMs ? 'Автопоновлення вимкнено. Гроші більше не списуватимуться, а нагадування працюватимуть до ' + farDay(settings.paid, nowMs) + '.' : 'Автопоновлення не ввімкнено.', reply_markup: menu(now, nowMs) }, nowMs));
+  }
   if (command === '/clear') return void (await clearChat(env, chat, nowMs));
   if (command === '/tasks') return void (await taskTap(env, chat, 'd', null, nowMs));
   if (command === '/code') {

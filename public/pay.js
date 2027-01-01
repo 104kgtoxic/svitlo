@@ -36,13 +36,22 @@ function showContact() {
 }
 document.querySelectorAll('[name="way"]').forEach((input) => input.addEventListener('change', () => { $('contact').value = ''; showContact(); }));
 
+const plan = () => document.querySelector('[name="months"]:checked');
+function showPlan() {
+  const months = Number(plan().value), price = plan().dataset.price;
+  const every = { 1: 'щомісяця', 3: 'кожні 3 місяці', 6: 'кожні 6 місяців', 12: 'щороку' }[months];
+  $('pay').textContent = 'Сплатити ' + price + ' грн';
+  $('auto-note').textContent = $('auto').checked ? price + ' грн ' + every + '. Вимкнути можна будь-коли в боті.' : 'Якщо не вмикати, оплата буде одна.';
+}
+document.querySelectorAll('[name="months"], #auto').forEach((input) => input.addEventListener('change', showPlan));
+
 $('order').addEventListener('submit', async (event) => {
   event.preventDefault();
   fail('');
   const button = $('order').querySelector('.primary-button');
   button.disabled = true;
   try {
-    const { id } = await call('new', { way: way(), contact: $('contact').value });
+    const { id } = await call('new', { way: way(), contact: $('contact').value, months: Number(plan().value), auto: $('auto').checked });
     order = { id, way: way() };
     store.set(KEY, order);
     show('checkout');
@@ -59,8 +68,9 @@ $('confirm').addEventListener('click', async () => {
 $('cancel').addEventListener('click', () => { store.drop(KEY); show('order'); });
 $('again').addEventListener('click', () => { store.drop(KEY); show('order'); });
 
-function done({ code, until, test }) {
-  $('until').textContent = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long' }).format(new Date(until));
+function done({ code, until, auto, test }) {
+  const date = (options) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', ...options }).format(new Date(until)), year = new Date(until).getFullYear();
+  $('until').textContent = date({ day: 'numeric', month: 'long' }) + (year === new Date().getFullYear() ? '' : ' ' + year + ' року') + (auto ? ', далі поновиться автоматично' : '');
   $('code').textContent = code.slice(0, 5) + '-' + code.slice(5);
   const start = ['p_' + code, ...new Set(saved.flatMap((item) => item.codes || []))];
   while (start.join('_').length > 64) start.pop();
@@ -82,4 +92,5 @@ $('copy').addEventListener('click', async () => {
 });
 
 showContact();
+showPlan();
 if (order?.id) call('status?id=' + encodeURIComponent(order.id)).then((data) => { if (data.paid) done(data); else store.drop(KEY); }).catch(() => {});

@@ -190,3 +190,10 @@ footer .text-button{padding:0;font-size:16px}
 .tariff tbody td:last-child{color:var(--ink);font-weight:700}
 .tariff ol,.tariff ul{display:grid;gap:8px;margin-top:12px;padding-left:22px}
 @media (max-width:479px){.tariff table{font-size:15px}.tariff thead b{font-size:24px}}
+.plan{align-items:center}.plan input{margin:0}.plan>span{flex:1}.plan .sum{font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:22px;white-space:nowrap}
+.auto-pay{display:flex;gap:14px;padding:0 16px;cursor:pointer}
+.auto-pay input{flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--off)}
+.auto-pay>span{color:var(--soft)}.auto-pay b{display:block;color:var(--ink);font-size:18px}
+.tariff thead th b{margin:2px 0}
+.tariff .prices{margin-top:12px}.tariff .prices thead th:first-child{padding-left:0}.tariff .prices td{width:33%}
+.tariff small{display:block;color:var(--soft);font-size:14px;font-weight:400}

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=d24">
+  <link rel="stylesheet" href="/styles.css?v=d25">
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('svitlo-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}</script>
 </head>
 <body>
@@ -21,9 +21,9 @@
     <header class="topbar"><a class="brand" href="/">Світло <span>у вашому домі</span></a></header>
     <section class="pay tariff">
       <h1>Тариф</h1>
-      <p class="lead">Сайт безкоштовний. Бот у Telegram теж працює безкоштовно, але щодня його треба перезапускати. Із тарифом на місяць усе приходить само.</p>
+      <p class="lead">Сайт безкоштовний. Бот у Telegram теж працює безкоштовно, але щодня його треба перезапускати. Із тарифом на місяць все автоматизовано.</p>
       <table>
-        <thead><tr><td></td><th scope="col">Безкоштовно</th><th scope="col">На місяць<b>35 грн</b></th></tr></thead>
+        <thead><tr><td></td><th scope="col">Безкоштовно</th><th scope="col">З оплатою</th></tr></thead>
         <tbody>
           <tr><th scope="row">Години відключень на сьогодні</th><td>Так</td><td>Так</td></tr>
           <tr><th scope="row">Повідомлення, якщо графік змінився</th><td>Так</td><td>Так</td></tr>
@@ -36,11 +36,22 @@
         </tbody>
       </table>
 
+      <h2>Скільки коштує</h2>
+      <table class="prices">
+        <thead><tr><th scope="col">Період</th><th scope="col">За місяць</th><th scope="col">Разом</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1 місяць</th><td>35 грн</td><td>35 грн</td></tr>
+          <tr><th scope="row">3 місяці</th><td>32 грн<small>економія 9 грн</small></td><td>96 грн</td></tr>
+          <tr><th scope="row">6 місяців</th><td>29 грн<small>економія 36 грн</small></td><td>174 грн</td></tr>
+          <tr><th scope="row">12 місяців</th><td>26 грн<small>економія 108 грн</small></td><td>312 грн</td></tr>
+        </tbody>
+      </table>
+
       <h2>Як проходить оплата</h2>
       <ol>
-        <li>Ви платите на сайті один раз. Наступного місяця гроші самі не спишуться.</li>
+        <li>Ви платите на сайті карткою. Можна один раз або з автоматичним поновленням, яке вимикається будь-коли в боті.</li>
         <li>Після оплати натискаєте «Активувати в Telegram» або вводите код у боті.</li>
-        <li>Місяць рахується від дати оплати. Якщо оплатити ще раз раніше, новий місяць додасться до того, що лишився.</li>
+        <li>Строк рахується від дати оплати. Якщо оплатити ще раз раніше, новий строк додасться до того, що лишився.</li>
       </ol>
 
       <h2>Що варто знати</h2>
@@ -50,7 +61,7 @@
         <li>Телефон або пошту вказувати не обов’язково.</li>
       </ul>
 
-      <a class="primary-button as-link" href="/pay">Увімкнути на місяць</a>
+      <a class="primary-button as-link" href="/pay">Увімкнути</a>
       <p class="small"><a href="/">До графіка</a> <a href="/#help">Допомога</a></p>
     </section>
   </main>
