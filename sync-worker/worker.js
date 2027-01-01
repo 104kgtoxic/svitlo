@@ -1,6 +1,8 @@
 // Оновлення графіків для svitlo.yh-ua.com. Нічого не вигадує: якщо джерело не відповіло, лишає попередні дані.
 const HOE = 'https://hoe.com.ua';
 const UZ = 'https://energy.uz.gov.ua/api/outages/';
+const CHANNEL = 'khmelnytskoblenergo';
+const SOURCES = { telegram: 'hoe_official_telegram', page: 'hoe_official_page', news: 'hoe_official_news' }; // від найслабшого
 const MONTHS = ['січ', 'лют', 'берез', 'квіт', 'трав', 'черв', 'лип', 'серп', 'верес', 'жовт', 'листопад', 'груд'];
 const UA = { 'User-Agent': 'svitlo.yh-ua.com schedule sync', Accept: 'text/html,application/json' };
 
@@ -64,6 +66,16 @@ function parseHourlyPage(html, dates) {
   });
   return out;
 }
+// Офіційний Telegram-канал обленерго: беремо лише пости з датою і списком підчерг, новіший пост важливіший.
+function parseTelegram(html, dates) {
+  const out = {};
+  for (const post of html.split('data-post="' + CHANNEL + '/').slice(1)) {
+    const body = post.match(/js-message_text"[^>]*>([\s\S]*?)<\/div>/);
+    if (!body) continue;
+    for (const [date, set] of Object.entries(parseHourlyPage(body[1], dates))) out[date] = { ...out[date], ...set };
+  }
+  return out;
+}
 const outline = (set) => Object.keys(set).sort().map((k) => k.split('|')[1] + '=' + set[k].slots.join('')).join(' ');
 
 const hoursOf = (slots) => Array.from({ length: 24 }, (_, h) => (slots[h * 2] || slots[h * 2 + 1] ? 1 : 0));
@@ -75,7 +87,7 @@ const recall = (view, date) => Object.fromEntries(view.split(' ').map((item) => 
 async function sync(env, nowMs = Date.now()) {
   const old = (await env.DATA.get('schedules', 'json')) || { schedules: {} };
   const today = kyivDate(nowMs), tomorrow = kyivDate(nowMs + 86400000), stamp = new Date(nowMs).toISOString();
-  const dates = [today, tomorrow], problems = [], posts = {}, found = { news: {}, page: {} };
+  const dates = [today, tomorrow], problems = [], posts = {}, found = { news: {}, page: {}, telegram: {} };
   let answered = 0;
   try {
     const news = await text(HOE + '/post/novini-kompaniji');
@@ -96,12 +108,18 @@ async function sync(env, nowMs = Date.now()) {
     found.page = parseHourlyPage(page, dates);
     answered += 1;
   } catch (e) { problems.push(e.message); }
+  try {
+    const feed = await text('https://t.me/s/' + CHANNEL);
+    if (!feed.includes('data-post="' + CHANNEL + '/')) throw new Error('канал обленерго в Telegram не відкрився');
+    found.telegram = parseTelegram(feed, dates);
+    answered += 1;
+  } catch (e) { problems.push(e.message); }
 
   const schedules = Object.fromEntries(Object.entries(old.schedules).filter(([k]) => dates.includes(k.split('|')[0])));
   const sources = {}, conflicts = {};
   for (const date of dates) {
     const seen = [];
-    for (const name of ['news', 'page']) {
+    for (const name of Object.keys(SOURCES)) {
       const before = old.sources?.[date]?.[name], set = found[name][date];
       if (!set) {
         // Джерело зараз мовчить: пам'ятаємо його останній графік, щоб не повернутися до старішого.
@@ -113,14 +131,16 @@ async function sync(env, nowMs = Date.now()) {
       (sources[date] ||= {})[name] = { view, changed_at };
       seen.push({ name, set, changed_at });
     }
-    // Діє джерело, яке змінилося останнім; якщо одночасно, то новина.
-    seen.sort((x, y) => (x.changed_at === y.changed_at ? (x.name === 'news' ? 1 : -1) : x.changed_at < y.changed_at ? -1 : 1));
-    for (const { name, set } of seen) for (const [key, value] of Object.entries(set)) schedules[key] = { ...value, source: name === 'news' ? 'hoe_official_news' : 'hoe_official_page' };
-    if (seen.length === 2) {
-      const [x, y] = seen;
-      const differ = [...new Set([...Object.keys(x.set), ...Object.keys(y.set)])].filter((k) => x.set[k]?.slots.join('') !== y.set[k]?.slots.join('')).map((k) => k.split('|')[1]).sort();
-      if (differ.length) conflicts[date] = { queues: differ, used: y.name };
+    // Діє джерело, яке змінилося останнім; якщо одночасно, то новина, далі сторінка, далі Telegram.
+    const rank = Object.keys(SOURCES);
+    seen.sort((x, y) => (x.changed_at === y.changed_at ? rank.indexOf(x.name) - rank.indexOf(y.name) : x.changed_at < y.changed_at ? -1 : 1));
+    for (const { name, set } of seen) for (const [key, value] of Object.entries(set)) schedules[key] = { ...value, source: SOURCES[name] };
+    const used = seen.at(-1);
+    const differ = new Set();
+    for (const { set } of seen.slice(0, -1)) for (const key of new Set([...Object.keys(set), ...Object.keys(used.set)])) {
+      if (set[key]?.slots.join('') !== used.set[key]?.slots.join('')) differ.add(key.split('|')[1]);
     }
+    if (differ.size) conflicts[date] = { queues: [...differ].sort(), used: used.name };
   }
   const slotsOnly = (all) => JSON.stringify(Object.keys(all).sort().map((k) => [k, all[k].slots]));
   const changed = slotsOnly(schedules) !== slotsOnly(old.schedules);
