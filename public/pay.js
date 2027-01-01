@@ -79,7 +79,7 @@ function done({ code, until, auto, test }) {
   $('activate').href = desktop ? app : 'https://t.me/svitlo_yh_bot?start=' + start.join('_');
   $('web').href = 'https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app);
   $('web-row').hidden = !desktop;
-  $('later').textContent = order.way === 'phone' ? 'Якщо кнопка не спрацює, надішліть боту @svitlo_yh_bot команду /code і натисніть «Поділитися номером».'
+  $('later').textContent = order.way === 'phone' ? 'Якщо кнопка не спрацює, відкрийте бота @svitlo_yh_bot, натисніть «Активувати за номером або кодом», а потім «Поділитися номером».'
     : 'Якщо кнопка не спрацює, надішліть цей код боту @svitlo_yh_bot.' + (order.way === 'email' ? (test ? ' У тестовому режимі лист не надсилаємо.' : ' Він також прийде вам на пошту.') : '') + (order.way === 'none' ? ' Збережіть код: без контактів відновити його не вийде.' : '');
   show('done');
 }
