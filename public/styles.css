@@ -70,8 +70,17 @@ button{cursor:pointer}
 .result-card{padding:20px 0 48px}
 .place{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;padding-bottom:18px;border-bottom:2px solid var(--ink)}
 .place h2{font-size:clamp(21px,3vw,27px);font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.place-actions{display:flex;flex-wrap:wrap;gap:0 18px}
+.address-tabs{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.address-tabs[hidden]{display:none}
+.address-tabs button{min-height:44px;padding:0 16px;border:1px solid var(--rule);border-radius:4px;background:none;color:var(--ink);font-size:17px}
+.address-tabs button:hover{border-color:var(--ink)}
+.address-tabs [aria-pressed="true"]{border-color:var(--off);background:var(--off);color:var(--off-ink);font-weight:700}
+.back{margin-bottom:14px}
 .text-button{padding:8px 0;border:0;background:none;color:var(--soft);font-size:17px;text-decoration:underline;text-underline-offset:4px}
 .text-button:hover{color:var(--ink)}
+@media (max-width:479px){.address-tabs{flex-wrap:nowrap;gap:8px;margin:0 -20px 18px;padding:0 20px;overflow-x:auto;scrollbar-width:none}.address-tabs button{flex:none;padding:0 13px;font-size:16px}.place-actions{gap:0 14px}.place-actions .text-button{font-size:16px}}
+@media (max-width:379px){.place-actions{gap:0 10px}.place-actions .text-button{font-size:15px}}
 .provider{padding:26px 0 0}
 .provider+.provider{margin-top:44px;border-top:2px solid var(--ink)}
 .provider-name{color:var(--soft);font-size:17px}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Графік відключень світла в Шепетівці та районі за адресою | Світло в вашому домі</title>
+  <title>Графік відключень світла в Шепетівці та районі за адресою | Світло у вашому домі</title>
   <meta name="description" content="Введіть адресу й дізнайтеся чергу та години відключень світла на сьогодні й завтра. Шепетівка, Славута, Ізяслав, Полонне, Нетішин і села району. Офіційні графіки Хмельницькобленерго та Укрзалізниці.">
   <meta name="google-site-verification" content="PIc9_CoINn6XyBvmha4GM47IaBWNRhU2aJmonPbt1o8">
   <link rel="canonical" href="https://svitlo.yh-ua.com/">
@@ -13,7 +13,7 @@
   <link rel="manifest" href="/site.webmanifest">
   <meta name="theme-color" content="#1c2f74">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Світло в вашому домі">
+  <meta property="og:site_name" content="Світло у вашому домі">
   <meta property="og:title" content="Графік відключень світла за вашою адресою">
   <meta property="og:description" content="Шепетівка, Славута, Ізяслав, Полонне, Нетішин і села району. Черга та години на сьогодні й завтра.">
   <meta property="og:url" content="https://svitlo.yh-ua.com/">
@@ -22,21 +22,22 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Світло в вашому домі", "alternateName": "svitlo.yh-ua.com", "url": "https://svitlo.yh-ua.com/", "inLanguage": "uk"}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Світло у вашому домі", "alternateName": "svitlo.yh-ua.com", "url": "https://svitlo.yh-ua.com/", "inLanguage": "uk"}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=d13">
-  <link rel="stylesheet" href="banner-styles.css?v=d13">
+  <link rel="stylesheet" href="styles.css?v=d14">
+  <link rel="stylesheet" href="banner-styles.css?v=d14">
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="/">Світло <span>в вашому домі</span></a>
+      <a class="brand" href="/">Світло <span>у вашому домі</span></a>
       <div class="top-actions"><button class="theme-button" id="theme-toggle" type="button" aria-label="Темна тема"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg><span>Темна тема</span></button><a class="support" href="https://www.yh-ua.com/?utm_source=svitlo&amp;utm_medium=logo" target="_blank" rel="noopener" aria-label="За підтримки YOUR HOME, магазин для дому"><span>За підтримки</span><img class="brand-logo" src="https://www.yh-ua.com/wp-content/uploads/2026/03/%D0%97%D0%BE%D0%BB%D0%BE%D1%82%D0%B5-%D0%BB%D0%BE%D0%B3%D0%BE-%D0%B7-%D0%BF%D0%B5%D1%80%D0%B5%D0%BF%D0%BB%D0%B5%D1%82%D0%B5%D0%BD%D0%B8%D0%BC%D0%B8-%D0%BB%D1%96%D1%82%D0%B5%D1%80%D0%B0%D0%BC%D0%B81.png" alt="" width="44" height="44"></a></div>
     </header>
 
     <section class="finder" id="top">
+      <button class="text-button back" id="back" type="button" hidden>Назад до графіка</button>
       <h1>Переглянути вимкнення</h1>
       <p>Введіть адресу, і ми покажемо чергу та години відключень на сьогодні.</p>
       <form id="address-form" novalidate>
@@ -70,7 +71,8 @@
     </section>
 
     <section class="result-card" id="result" aria-live="polite" hidden>
-      <div class="place"><h2 id="result-address"></h2><button class="text-button" id="change-address" type="button">Змінити адресу</button><button class="text-button" id="share" type="button">Поділитися</button></div>
+      <div class="address-tabs" id="address-tabs" role="group" aria-label="Мої адреси" hidden></div>
+      <div class="place"><h2 id="result-address"></h2><div class="place-actions"><button class="text-button" id="change-address" type="button" aria-label="Змінити адресу">Змінити</button><button class="text-button" id="add-address" type="button" aria-label="Додати ще адресу">Додати ще</button><button class="text-button" id="remove-address" type="button" aria-label="Прибрати адресу" hidden>Прибрати</button><button class="text-button" id="share" type="button">Поділитися</button></div></div>
       <p class="share-note" id="share-note" role="status" hidden></p>
       <div class="day-tabs" id="day-tabs" role="group" aria-label="День"></div>
       <div id="result-body"></div>
@@ -97,6 +99,6 @@
     </footer>
   </main>
 
-  <script src="app-static.js?v=d13"></script>
+  <script src="app-static.js?v=d14"></script>
 </body>
 </html>
