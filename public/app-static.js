@@ -433,7 +433,7 @@ function notifyLink() {
   const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   const app = 'tg://resolve?domain=svitlo_yh_bot&start=' + start;
   return '<p class="notify"><a class="remind" href="' + (desktop ? esc(app) + '"' : 'https://t.me/svitlo_yh_bot?start=' + start + '" target="_blank" rel="noopener"') + '>Сповіщати в Telegram</a>'
-    + '<span>Бот покаже години відключень на сьогодні й нагадає про них. Діє тиждень.'
+    + '<span>Бот покаже години відключень на сьогодні й нагадає про них.'
     + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>';
 }
 
