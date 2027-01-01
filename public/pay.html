@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="uk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Нагадування на місяць | Світло у вашому домі</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#1c2f74">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=d22">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><a class="brand" href="/">Світло <span>у вашому домі</span></a></header>
+    <section class="pay">
+      <p class="test-note" id="test-note" hidden>Тестовий режим. Гроші не списуються.</p>
+
+      <form id="order" novalidate>
+        <h1>Нагадування на місяць</h1>
+        <p class="lead">Бот у Telegram щодня сам надсилає години відключень, зміни графіка й нагадування. Перезапускати його не треба.</p>
+        <p class="price"><b>35 грн</b> за місяць від дати оплати. Сама оплата не повторюється.</p>
+        <fieldset>
+          <legend>Як активувати, якщо закриєте сторінку</legend>
+          <label class="way"><input type="radio" name="way" value="phone" checked><span><b>За телефоном</b>У боті натиснете «Поділитися номером»</span></label>
+          <label class="way"><input type="radio" name="way" value="email"><span><b>За поштою</b>Код прийде листом</span></label>
+          <label class="way"><input type="radio" name="way" value="none"><span><b>Без контактів</b>Код буде лише на цій сторінці. Якщо його втратити, відновити не вийде</span></label>
+        </fieldset>
+        <label class="contact" id="contact-row"><span id="contact-title">Номер, на якому у вас Telegram</span><input id="contact" name="contact" type="tel" autocomplete="tel" inputmode="tel" placeholder="067 123 45 67"></label>
+        <p class="form-error" id="error" role="alert" hidden></p>
+        <button class="primary-button" type="submit">Сплатити 35 грн</button>
+        <p class="small">Телефон або пошту не зберігаємо у відкритому вигляді й не використовуємо для реклами.</p>
+      </form>
+
+      <div id="checkout" hidden>
+        <h1>Тестова оплата</h1>
+        <p class="lead">Тут буде сторінка банку з оплатою карткою. Зараз можна пройти цей крок без грошей.</p>
+        <button class="primary-button" id="confirm" type="button">Ніби оплачено 35 грн</button>
+        <button class="text-button" id="cancel" type="button">Назад</button>
+      </div>
+
+      <div id="done" hidden>
+        <h1>Оплату отримано</h1>
+        <p class="lead">Діє до <b id="until"></b>. Лишилося активувати в Telegram.</p>
+        <a class="primary-button as-link" id="activate" href="#">Активувати в Telegram</a>
+        <p class="small" id="web-row" hidden>Якщо програми Telegram немає, <a id="web" href="#" target="_blank" rel="noopener">відкрийте його у браузері</a>.</p>
+        <p class="code-title">Ваш код</p>
+        <p class="code"><b id="code"></b><button class="text-button" id="copy" type="button">Копіювати</button></p>
+        <p class="small" id="later"></p>
+        <p class="small"><a href="/">До графіка</a> <button class="text-button" id="again" type="button">Оплатити ще місяць</button></p>
+      </div>
+    </section>
+  </main>
+  <script src="/pay.js?v=d22"></script>
+</body>
+</html>

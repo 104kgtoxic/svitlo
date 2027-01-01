@@ -328,11 +328,11 @@ const getMeta = async (env, key) => (await env.DB.prepare('SELECT value FROM met
 const setMeta = (env, key, value) => env.DB.prepare('INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2').bind(key, value).run();
 
 async function setupBot(env) {
-  const url = env.BOT_URL + '/tg/hook', mark = url + '#5';
+  const url = env.BOT_URL + '/tg/hook', mark = url + '#6';
   if (!env.BOT_URL || (await getMeta(env, 'hook')) === mark) return;
   const hook = await telegram(env, 'setWebhook', { url, secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
   if (!hook.ok) { console.error('setWebhook', hook.status); return; }
-  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відключення сьогодні' }, { command: 'before', description: 'За скільки нагадати' }, { command: 'time', description: 'Години для нагадувань' }, { command: 'stop', description: 'Вимкнути нагадування' }] });
+  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відключення сьогодні' }, { command: 'before', description: 'За скільки нагадати' }, { command: 'time', description: 'Години для нагадувань' }, { command: 'code', description: 'Активувати код із сайту' }, { command: 'stop', description: 'Вимкнути нагадування' }] });
   await setMeta(env, 'hook', mark);
   if ((await getMeta(env, 'photo')) === 'ok') return;
   const form = new FormData();
@@ -527,6 +527,60 @@ async function restart(env, chat, board, nowMs) {
   return home(env, chat, board, nowMs);
 }
 
+// ---- Оплачений місяць ----
+// Оплата проходить на сайті. Замовлення зберігає код і відбиток телефону чи пошти (HMAC), але не самі контакти.
+const PRICE = 35; // грн
+const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const payReady = (env) => botReady(env) && env.PAY_TEST === '1'; // справжню оплату ще не підключено
+async function payKey(env) {
+  if (!(await getMeta(env, 'pay_key'))) await env.DB.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('pay_key', ?)").bind([...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('')).run();
+  return getMeta(env, 'pay_key');
+}
+async function print(env, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(await payKey(env)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+}
+const printHex = async (env, text) => [...(await print(env, text))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const codeOf = async (env, id) => [...(await print(env, 'code:' + id))].slice(0, 10).map((x) => LETTERS[x % LETTERS.length]).join('');
+function phoneDigits(value) {
+  const digits = String(value).replace(/\D/g, '');
+  return /^0\d{9}$/.test(digits) ? '38' + digits : /^\d{11,15}$/.test(digits) ? digits : '';
+}
+function monthAfter(ms) {
+  const from = new Date(ms), to = new Date(ms);
+  to.setUTCMonth(to.getUTCMonth() + 1);
+  if (to.getUTCDate() !== from.getUTCDate()) to.setUTCDate(0); // 31 січня -> 28 лютого
+  return to.getTime();
+}
+async function pay(env, request, url, nowMs) {
+  const body = request.method === 'POST' ? JSON.parse((await request.text()).slice(0, 1000)) : {}, action = url.pathname.slice(5);
+  const order = (id) => env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(String(id || '')).first();
+  if (action === 'new' && request.method === 'POST') {
+    const way = body.way, contact = way === 'phone' ? phoneDigits(body.contact) : way === 'email' ? String(body.contact || '').trim().toLowerCase() : '';
+    if (!['phone', 'email', 'none'].includes(way) || (way === 'phone' && !contact) || (way === 'email' && !/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(contact))) return json({ error: 'contact' }, 400, 0);
+    const id = crypto.randomUUID();
+    await env.DB.prepare('INSERT INTO orders (id, created, amount, contact, code) VALUES (?, ?, ?, ?, ?)').bind(id, nowMs, PRICE, contact ? await printHex(env, way + ':' + contact) : '', await codeOf(env, id)).run();
+    return json({ id, amount: PRICE, test: true }, 200, 0);
+  }
+  if (action === 'test' && request.method === 'POST') { // тестова оплата без грошей
+    await env.DB.prepare('UPDATE orders SET paid = ? WHERE id = ? AND paid = 0').bind(nowMs, String(body.id || '')).run();
+  } else if (action !== 'status') return json({ error: 'not_found' }, 404, 0);
+  const row = await order(body.id || url.searchParams.get('id'));
+  if (!row) return json({ error: 'not_found' }, 404, 0);
+  return json(row.paid ? { paid: true, code: row.code, used: Boolean(row.chat), until: monthAfter(row.paid), test: true } : { paid: false, test: true }, 200, 0);
+}
+// Вмикає місяць від дати оплати; якщо попередній ще триває, додає місяць до нього. Повертає текст для людини.
+async function activate(env, chat, row, nowMs) {
+  const until = async () => dayName(kyivDate((await mySettings(env, chat)).paid));
+  if (!row || !row.paid) return 'Оплату за цим кодом не знайдено. Перевірте код на сторінці оплати.';
+  if (row.chat === chat) return 'Цей код ви вже активували. Нагадування оплачено до ' + (await until()) + '.';
+  const taken = row.chat ? [] : (await env.DB.prepare('UPDATE orders SET chat = ?1 WHERE id = ?2 AND chat IS NULL RETURNING id').bind(chat, row.id).all()).results;
+  if (!taken.length) return 'Цей код уже використано в іншому Telegram.';
+  const { paid } = await mySettings(env, chat);
+  await env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead, paid) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (chat) DO UPDATE SET paid = ?5').bind(chat, ...DEFAULT_HOURS, DEFAULT_AHEAD, monthAfter(paid > nowMs ? Math.max(paid, row.paid) : row.paid)).run();
+  return 'Оплату отримано. Нагадування приходитимуть автоматично до ' + (await until()) + ', перезапускати бота не треба.';
+}
+
 async function botTap(env, tap, nowMs) {
   const chat = tap.message?.chat?.id, data = String(tap.data || '');
   if (!chat || tap.message.chat.type !== 'private') return;
@@ -577,7 +631,23 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   if (!chat || message.chat.type !== 'private') return;
   const say = (text, keys) => send(env, { chat_id: chat, text, ...(keys ? { reply_markup: { inline_keyboard: keys } } : {}) }, nowMs);
   if (message.message_id) await remember(env, chat, message.message_id, nowMs);
-  const [command, payload = ''] = String(message.text || '').trim().split(/\s+/);
+  let [command, payload = ''] = String(message.text || '').trim().split(/\s+/);
+  const byCode = command === '/start' ? payload.match(/^p_([2-9A-Z]{10})(?:_(.+))?$/) : String(message.text || '').trim().toUpperCase().replace(/[\s-]/g, '').match(/^([2-9A-Z]{10})$/);
+  if (command === '/code') {
+    return void (await send(env, { chat_id: chat, text: 'Якщо ви вказали на сайті телефон, натисніть «Поділитися номером». Якщо ні, надішліть сюди код зі сторінки оплати.', reply_markup: { keyboard: [[{ text: 'Поділитися номером', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true } }, nowMs));
+  }
+  if (message.contact) {
+    const mineOnly = message.contact.user_id === message.from?.id, phone = phoneDigits(message.contact.phone_number);
+    const row = mineOnly && phone ? await env.DB.prepare('SELECT * FROM orders WHERE contact = ? AND paid > 0 ORDER BY chat IS NOT NULL, paid LIMIT 1').bind(await printHex(env, 'phone:' + phone)).first() : null;
+    const text = !mineOnly ? 'Потрібен ваш власний номер. Натисніть кнопку «Поділитися номером».' : row ? await activate(env, chat, row, nowMs) : 'Оплати з цим номером не знайдено. Надішліть сюди код зі сторінки оплати.';
+    await send(env, { chat_id: chat, text, reply_markup: { remove_keyboard: true } }, nowMs);
+    await telegram(env, 'deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {}); // номер у чаті не лишаємо
+    if (!row) return;
+    [command, payload] = ['/start', ''];
+  } else if (byCode) {
+    await send(env, { chat_id: chat, text: await activate(env, chat, await env.DB.prepare('SELECT * FROM orders WHERE code = ?').bind(byCode[1]).first(), nowMs), reply_markup: { remove_keyboard: true } }, nowMs);
+    [command, payload] = ['/start', byCode[2] || ''];
+  }
   if (command === '/stop') {
     await env.DB.batch(forget(env, chat));
     return void (await say('Нагадування вимкнено. Щоб увімкнути їх знову, відкрийте сайт.', [toSite()]));
@@ -613,7 +683,10 @@ async function botUpdate(env, update, nowMs = Date.now()) {
 export default {
   async scheduled(event, env) {
     // Адреси раз на годину, графіки кожні 15 хвилин, нагадування кожні 5, надсилання щохвилини.
-    if (event.cron === ADDRESS_CRON) return void (await syncAddresses(env));
+    if (event.cron === ADDRESS_CRON) {
+      if (botReady(env)) await env.DB.prepare('DELETE FROM orders WHERE paid = 0 AND created < ?').bind(Date.now() - 3 * 86400000).run().catch((e) => console.error('orders', e.message));
+      return void (await syncAddresses(env));
+    }
     const now = Date.now(), minute = new Date(event.scheduledTime).getUTCMinutes(), fresh = event.cron !== '* * * * *' || minute % 15 === 0;
     if (fresh) await sync(env);
     if (!botReady(env)) return;
@@ -628,6 +701,10 @@ export default {
       if (request.headers.get('x-telegram-bot-api-secret-token') !== (await hookSecret(env))) return json({ error: 'forbidden' }, 403, 0);
       try { await botUpdate(env, await request.json()); } catch (e) { console.error('hook', e.message); }
       return json({ ok: true }, 200, 0);
+    }
+    if (url.pathname.startsWith('/pay/')) {
+      if (!payReady(env)) return json({ error: 'not_ready' }, 503, 0);
+      try { return await pay(env, request, url, Date.now()); } catch (e) { console.error('pay', e.message); return json({ error: 'bad_request' }, 400, 0); }
     }
     if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
     if (url.pathname === '/schedules.json') {

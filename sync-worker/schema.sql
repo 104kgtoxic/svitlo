@@ -8,3 +8,6 @@ CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, chat IN
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Номери повідомлень за останню добу, щоб прибрати їх із чату.
 CREATE TABLE IF NOT EXISTS msgs (chat INTEGER NOT NULL, id INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
+-- Оплати: contact = відбиток телефону чи пошти (не самі контакти), paid = коли оплачено, chat = хто активував.
+CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, created INTEGER NOT NULL, amount INTEGER NOT NULL, contact TEXT NOT NULL, code TEXT NOT NULL UNIQUE, paid INTEGER NOT NULL DEFAULT 0, chat INTEGER);
+CREATE INDEX IF NOT EXISTS orders_contact ON orders (contact);

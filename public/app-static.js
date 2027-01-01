@@ -434,7 +434,8 @@ function notifyLink() {
   const app = 'tg://resolve?domain=svitlo_yh_bot&start=' + start;
   return '<p class="notify"><a class="remind" href="' + (desktop ? esc(app) + '"' : 'https://t.me/svitlo_yh_bot?start=' + start + '" target="_blank" rel="noopener"') + '>Сповіщати в Telegram</a>'
     + '<span>Бот покаже години відключень на сьогодні й нагадає про них.'
-    + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>';
+    + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>'
+    + '<p class="auto">Щоб не перезапускати бота щодня, <a href="/pay">увімкніть нагадування на місяць</a>, 35 грн.</p>';
 }
 
 // Бот має знати графік черги Укрзалізниці, тому перед переходом програма один раз його читає.
