@@ -372,8 +372,11 @@ function reminderLink(start, end, queue, day) {
   const from = calendarStamp(day * 1440 + start * 30);
   const to = calendarStamp(day * 1440 + end * 30);
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  // На iPhone лише Safari одразу пропонує додати подію. Chrome, Viber та інші зберігають файл, тому просимо їх відкрити його в Safari.
+  const agent = navigator.userAgent;
+  const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|YaBrowser|DuckDuckGo/.test(agent) || (/iPhone|iPad|iPod/.test(agent) && !/Version\/[\d.]+.*Safari\//.test(agent) && !navigator.standalone);
   const href = apple
-    ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
+    ? (notSafari ? 'x-safari-' + location.origin : '') + '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
     : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
   return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Додати в календар відключення о ' + slotLabel(start) + '"><span class="wide">Додати в календар</span><span class="narrow">У календар</span></a>';
 }
