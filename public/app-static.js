@@ -373,7 +373,7 @@ function reminderLink(start, end, queue, day) {
   const href = apple
     ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
     : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
-  return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Нагадати про відключення о ' + slotLabel(start) + '">Нагадати</a>';
+  return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Додати в календар відключення о ' + slotLabel(start) + '"><span class="wide">Додати в календар</span><span class="narrow">У календар</span></a>';
 }
 
 function renderStatus(slots) {
@@ -445,7 +445,7 @@ function renderSchedule(item) {
     + (hasMaybe ? '<li><i class="key possible"></i>Можливе відключення</li>' : '')
     + (day ? '' : '<li><i class="key now"></i>Поточна година</li>') + '</ul>';
   const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue, day) + '</p>').join('') + '</div>'
-    + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
+    + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Календар нагадає про відключення. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
   return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
     + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list

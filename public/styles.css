@@ -125,6 +125,8 @@ button{cursor:pointer}
 .outage{min-height:62px}
 .outage i{font-style:normal}
 .remind{margin-left:auto;padding:9px 16px;border:1px solid var(--field);border-radius:4px;font-size:16px;font-weight:500;line-height:1.4;text-decoration:none;white-space:nowrap}
+.remind .narrow{display:none}
+@media (max-width:479px){.remind .wide{display:none}.remind .narrow{display:inline}}
 .remind:hover{border-color:var(--ink);background:var(--band)}
 .remind-note{margin-top:14px;color:var(--soft);font-size:16px}
 .remind-note+.checked{margin-top:4px}
