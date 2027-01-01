@@ -28,7 +28,13 @@ button{cursor:pointer}
 .theme-button{padding:10px 0;border:0;background:none;color:var(--soft);font-size:16px;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px;white-space:nowrap}
 .theme-button:hover{color:var(--ink)}
 .brand-logo{display:block;width:44px;height:44px;object-fit:contain}
+.theme-button svg{display:none}
+.support{display:flex;align-items:center;gap:10px;color:var(--soft);font-size:16px;line-height:1.15;text-decoration:none}
+.support:hover{color:var(--ink)}
+@media (max-width:479px){.theme-button{display:grid;place-items:center;width:40px;height:44px;padding:0}.theme-button svg{display:block;width:22px;height:22px}.theme-button span{display:none}.support{gap:7px;font-size:14px}.support span{width:min-content}.topbar .top-actions{gap:4px}}
 @media (max-width:479px){.topbar{gap:10px}.brand{font-size:clamp(17px,5.2vw,21px)}.top-actions{gap:10px}.theme-button{font-size:15px}.brand-logo{width:38px;height:38px}}
+@media (max-width:379px){.topbar{gap:4px}.brand{font-size:17px}.theme-button{width:32px}.support{gap:5px;font-size:13px}.topbar .top-actions{gap:2px}.brand-logo{width:34px;height:34px}}
+@media (max-width:339px){.support span{display:none}}
 
 /* Адреса */
 .finder{padding:44px 0 52px}

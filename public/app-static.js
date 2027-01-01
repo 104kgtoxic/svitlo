@@ -24,7 +24,10 @@ const themeToggle = $('theme-toggle');
 const themeStore = { get() { try { return localStorage.getItem('svitlo-theme'); } catch { return null; } }, set(value) { try { localStorage.setItem('svitlo-theme', value); } catch {} } };
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  if (themeToggle) themeToggle.textContent = theme === 'dark' ? 'Світла тема' : 'Темна тема';
+  if (!themeToggle) return;
+  const label = theme === 'dark' ? 'Світла тема' : 'Темна тема';
+  themeToggle.setAttribute('aria-label', label);
+  themeToggle.querySelector('span').textContent = label;
 }
 setTheme(themeStore.get() || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 themeToggle?.addEventListener('click', () => {
