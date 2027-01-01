@@ -791,30 +791,35 @@ async function renderBanners() {
   root.querySelectorAll('.bn-slot').forEach(startCarousel);
   root.querySelectorAll('[data-open-ad-contact]').forEach((button) => button.addEventListener('click', () => $('ad-contact-dialog')?.showModal()));
 }
-const adDialog = $('ad-contact-dialog');
-$('ad-contact-close')?.addEventListener('click', () => adDialog?.close());
-$('ad-contact-form')?.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const note = $('ad-contact-note');
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type="submit"]');
-  const data = Object.fromEntries(new FormData(form).entries());
-  submit.disabled = true;
-  note.textContent = 'Надсилаємо заявку…';
-  note.hidden = false;
-  fetch('/api/ad-contact', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(data),
-  }).then(async (response) => {
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');
-    note.textContent = 'Дякуємо! Заявку надіслано. Ми зв’яжемося з вами.';
-    form.reset();
-  }).catch(() => {
-    note.textContent = 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.';
-  }).finally(() => { submit.disabled = false; });
-});
+// Заявка на рекламу й питання до нас надходять власнику сайту.
+function contactForm(id, topic, texts) {
+  const dialog = $(id + '-dialog'), form = $(id + '-form'), note = $(id + '-note');
+  if (!form) return;
+  $(id + '-close').addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    note.textContent = 'Надсилаємо…';
+    note.hidden = false;
+    fetch('/api/ad-contact', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...Object.fromEntries(new FormData(form).entries()), topic }),
+    }).then(async (response) => {
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');
+      note.textContent = texts.sent;
+      form.reset();
+    }).catch((error) => {
+      note.textContent = error.message === 'telegram_not_configured' ? 'Це тестовий сайт, повідомлення з нього не надсилаються.' : texts.failed;
+    }).finally(() => { submit.disabled = false; });
+  });
+}
+contactForm('ad-contact', 'ad', { sent: 'Дякуємо! Заявку надіслано. Ми зв’яжемося з вами.', failed: 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.' });
+contactForm('help', 'help', { sent: 'Дякуємо! Питання надіслано. Ми вам відповімо.', failed: 'Не вдалося надіслати. Спробуйте ще раз за хвилину.' });
+$('help-open')?.addEventListener('click', () => $('help-dialog').showModal());
+if (location.hash === '#help') $('help-dialog')?.showModal();
 // Змінює рекламу раз на 7 секунд, доки людина не торкнеться банера. Гортається й пальцем.
 function startCarousel(slot) {
   const track = slot.querySelector('.bn-track');

@@ -317,7 +317,17 @@ async function send(env, body, nowMs = Date.now()) {
 async function wipe(env, chat, keep, nowMs) {
   // Telegram дозволяє видаляти лише повідомлення, молодші за 48 годин.
   const { results } = await env.DB.prepare('SELECT id FROM msgs WHERE chat = ? AND id <> ? AND at > ? ORDER BY id DESC LIMIT 100').bind(chat, keep, nowMs - 47 * 3600000).all();
-  if (results.length) await telegram(env, 'deleteMessages', { chat_id: chat, message_ids: results.map((x) => x.id) }).catch(() => {});
+  const ids = new Set(results.map((x) => x.id));
+  // На тесті прибираємо й ті повідомлення, що були до обліку номерів.
+  if (env.PAY_TEST === '1') for (let id = keep - 1; id > 0 && ids.size < 100; id -= 1) ids.add(id);
+  if (ids.size) {
+    const list = [...ids].sort((x, y) => x - y), gone = await telegram(env, 'deleteMessages', { chat_id: chat, message_ids: list }).catch(() => ({ ok: false, status: 0 }));
+    if (!gone.ok) { // якщо список не прийнято, пробуємо по одному
+      console.error('wipe', gone.status);
+      for (const id of list.slice(-20)) await telegram(env, 'deleteMessage', { chat_id: chat, message_id: id }).catch(() => {});
+    }
+    await setMeta(env, 'wipe', list.length + ' ' + gone.status);
+  }
   await env.DB.prepare('DELETE FROM msgs WHERE chat = ? AND id <> ?').bind(chat, keep).run();
 }
 async function hookSecret(env) {
@@ -328,7 +338,7 @@ const getMeta = async (env, key) => (await env.DB.prepare('SELECT value FROM met
 const setMeta = (env, key, value) => env.DB.prepare('INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2').bind(key, value).run();
 
 async function setupBot(env) {
-  const url = env.BOT_URL + '/tg/hook', mark = url + '#9';
+  const url = env.BOT_URL + '/tg/hook', mark = url + '#10';
   if (!env.BOT_URL || (await getMeta(env, 'hook')) === mark) return;
   const hook = await telegram(env, 'setWebhook', { url, secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
   if (!hook.ok) { console.error('setWebhook', hook.status); return; }
@@ -405,7 +415,7 @@ const inHours = (row, minute) => (row.start < row.stop ? minute >= row.start * 6
 const soon = (slots, minute, ahead) => rangesOf(slots).filter(([a]) => a * 30 - ahead <= minute).at(-1)?.[0] ?? -1;
 
 // Раз на 5 хвилин вирішує, кому що надіслати: графік на день, зміну графіка, нагадування або прохання перезапустити бота.
-// Вид листа: 0 = нагадування, 1 = графік, 2 = новий день з кнопкою перезапуску, 3 = новий день без неї; 2 і 3 чистять чат.
+// Вид листа: 0 = нагадування, 1 = графік, 2 = новий день з кнопкою перезапуску, 3 = новий день в оплачених, 4 = треба зайти на сайт; 2–4 чистять чат.
 async function plan(env, nowMs) {
   const { results } = await env.DB.prepare('SELECT s.chat, s.queue, s.until, s.day, s.view, s.reminded, c.start, c.stop, c.ahead, c.active, c.paid FROM subs s JOIN chats c ON c.chat = s.chat WHERE c.active > 0 ORDER BY s.chat, s.queue').all();
   if (!results.length) return;
@@ -424,7 +434,7 @@ async function plan(env, nowMs) {
         continue;
       }
       const alive = rows.some((row) => row.until > nowMs);
-      add(chat, alive ? NEW_DAY : WEEK_OVER, 1440, alive ? 2 : 3);
+      add(chat, alive ? NEW_DAY : WEEK_OVER, 1440, alive ? 2 : 4);
       statements.push(env.DB.prepare('UPDATE chats SET active = 0 WHERE chat = ?').bind(chat), env.DB.prepare('DELETE FROM subs WHERE chat = ? AND until <= ?').bind(chat, nowMs));
       continue;
     }
@@ -467,7 +477,7 @@ async function sendOutbox(env, nowMs) {
     await Promise.all(rows.slice(i, i + 5).map(async (row) => {
       const done = env.DB.prepare('DELETE FROM outbox WHERE id = ?').bind(row.id);
       if (row.until < nowMs) { statements.push(done); return; } // застаріле не надсилаємо
-      const sent = await send(env, { chat_id: row.chat, text: row.text, reply_markup: { inline_keyboard: row.kind === 2 ? [RESTART, toSite()] : [toSite()] } }, nowMs).catch(() => ({ ok: false, status: 0 }));
+      const sent = await send(env, { chat_id: row.chat, text: row.text, reply_markup: row.kind === 3 ? menu(await mySettings(env, row.chat), nowMs) : { inline_keyboard: row.kind === 2 ? [RESTART, toSite()] : [toSite()] } }, nowMs).catch(() => ({ ok: false, status: 0 }));
       if (sent.ok) { statements.push(done); if (row.kind > 1) await wipe(env, row.chat, sent.result?.message_id ?? 0, nowMs); }
       else if (sent.status === 403 || sent.status === 400) statements.push(done, ...forget(env, row.chat)); // бота заблоковано
     }));
@@ -501,9 +511,11 @@ const two = (hour) => String(hour).padStart(2, '0') + ':00';
 const hoursName = ([a, b]) => (a === 0 && b === 24 ? 'протягом усієї доби' : 'з ' + two(a) + ' до ' + two(b));
 const queueKeys = (board, offered, mine) => offered.filter((q) => board[q]).map((q) => [{ text: (mine.includes(q) ? '✓ ' : '') + board[q].button, callback_data: 'q' + q }]);
 const BACK = [{ text: '‹ Назад', callback_data: 'h' }];
-const CLEAR = [{ text: 'Очистити чат', callback_data: 'w' }];
-// Великі літери відкривають підменю в тому самому повідомленні, малі надсилають нове.
-const SETTINGS = [[{ text: 'Час нагадування про відключення', callback_data: 'a' }], [{ text: 'Час нагадування про графік', callback_data: 't' }]];
+const DONE = [{ text: 'Готово', callback_data: 'g' }];
+// Головне меню: кнопки внизу екрана. Telegram надсилає їхній напис звичайним повідомленням.
+const MENU = { today: 'Відключення сьогодні', clear: 'Очистити чат', ahead: 'Час нагадування про відключення', hours: 'Час нагадування про графік', tasks: 'Мої справи перед відключенням', code: 'Активувати за номером або кодом' };
+const TO_MENU = '‹ Назад до меню';
+const menu = ({ paid }, nowMs) => ({ resize_keyboard: true, keyboard: [[MENU.today, MENU.clear], [MENU.ahead], [MENU.hours], ...(paid > nowMs ? [[MENU.tasks]] : []), ...(paid >= ALWAYS ? [] : [[MENU.code]])].map((row) => row.map((text) => ({ text }))) });
 
 async function follow(env, chat, queue, until, board, nowMs) {
   const { ahead, hours } = await mySettings(env, chat);
@@ -530,13 +542,12 @@ const lifeText = ({ hours, paid }, nowMs) => (paid >= ALWAYS ? 'Нагадува
 
 const CODE_KEY = [{ text: 'Активувати за номером або кодом', callback_data: 'c' }];
 // Кнопку, що ділиться номером, Telegram показує лише внизу, на місці клавіатури.
-const askCode = (env, chat, nowMs) => send(env, { chat_id: chat, text: 'Натисніть кнопку «Поділитися номером» внизу екрана, під полем для повідомлення.\n\nЯкщо на сайті ви не вказували телефон, надішліть сюди код зі сторінки оплати.', reply_markup: { keyboard: [[{ text: 'Поділитися номером', request_contact: true }]], resize_keyboard: true, is_persistent: true, input_field_placeholder: 'Або введіть код' } }, nowMs);
+const askCode = (env, chat, nowMs) => send(env, { chat_id: chat, text: 'Натисніть кнопку «Поділитися номером» внизу екрана, під полем для повідомлення.\n\nЯкщо на сайті ви не вказували телефон, надішліть сюди код зі сторінки оплати.', reply_markup: { keyboard: [[{ text: 'Поділитися номером', request_contact: true }], [{ text: TO_MENU }]], resize_keyboard: true, input_field_placeholder: 'Або введіть код' } }, nowMs);
 
 // ---- Справи перед відключенням (для оплаченого місяця) ----
 const IDEAS = ['Зарядити павербанк', 'Увімкнути пральну машину', 'Зарядити телефон', 'Набрати води'];
 const TASK_AHEAD = { ...AHEAD, 180: '3 години' };
 const TASK_MAX = 10, TASK_LENGTH = 80;
-const TASKS_KEY = [{ text: 'Мої справи перед відключенням', callback_data: 'd' }];
 async function tasksScreen(env, chat) {
   const mine = (await env.DB.prepare('SELECT id, text, ahead FROM tasks WHERE chat = ? AND ahead > 0 ORDER BY id').bind(chat).all()).results;
   const ideas = mine.length >= TASK_MAX ? [] : IDEAS.map((text, i) => ({ text, i })).filter((x) => !mine.some((y) => y.text === x.text));
@@ -570,12 +581,12 @@ async function taskTap(env, chat, data, edit, nowMs) {
 // Головний екран: відключення на сьогодні й налаштування людини.
 async function home(env, chat, board, nowMs) {
   const mine = await myQueues(env, chat, nowMs), settings = await mySettings(env, chat);
-  if (mine.length && settings.active <= nowMs && settings.paid <= nowMs) return { text: NEW_DAY, reply_markup: { inline_keyboard: [RESTART, CLEAR, toSite()] } };
+  if (mine.length && settings.active <= nowMs && settings.paid <= nowMs) return { text: NEW_DAY, reply_markup: { inline_keyboard: [RESTART, toSite()] } };
   if (!mine.length) return { text: WEEK_OVER, reply_markup: { inline_keyboard: [toSite()] } };
   return {
     text: 'Сьогодні, ' + dayName(kyivDate(nowMs)) + '\n\n' + mine.map((x) => hoursText(board[x.queue] || { name: 'Черга', slots: null })).join('\n\n')
-      + '\n\nНагадаю за ' + AHEAD[settings.ahead] + ' до відключення, ' + hoursName(settings.hours) + '.\n' + lifeText(settings, nowMs),
-    reply_markup: { inline_keyboard: [[{ ...SETTINGS[0][0], callback_data: 'A' }], [{ ...SETTINGS[1][0], callback_data: 'T' }], ...(settings.paid > nowMs ? [TASKS_KEY] : []), ...(settings.paid >= ALWAYS ? [] : [CODE_KEY]), CLEAR, toSite()] },
+      + '\n\nНагадаю за ' + AHEAD[settings.ahead] + ' до відключення, ' + hoursName(settings.hours) + '.\n' + lifeText(settings, nowMs) + '\n\nДопомога: ' + SITE + '/#help',
+    reply_markup: menu(settings, nowMs),
   };
 }
 // Вмикає збережені черги ще на день.
@@ -658,26 +669,30 @@ async function botTap(env, tap, nowMs) {
     if (had) await env.DB.prepare('DELETE FROM subs WHERE chat = ? AND queue = ?').bind(chat, queue).run(); else await follow(env, chat, queue, until, board, nowMs);
     await answer(board[queue].name + (had ? ': нагадування вимкнено' : ': нагадування ввімкнено'));
     const offered = (tap.message.reply_markup?.inline_keyboard || []).flat().map((x) => x.callback_data || '').filter((x) => x[0] === 'q').map((x) => x.slice(1));
-    await telegram(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: tap.message.message_id, reply_markup: { inline_keyboard: [...queueKeys(board, offered, (await myQueues(env, chat, nowMs)).map((x) => x.queue)), ...SETTINGS, toSite()] } });
+    await telegram(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: tap.message.message_id, reply_markup: { inline_keyboard: [...queueKeys(board, offered, (await myQueues(env, chat, nowMs)).map((x) => x.queue)), DONE, toSite()] } });
     return;
   }
-  await answer(data === 'w' ? 'Чат очищено' : '');
+  const mute = data === 'g' && !(await myQueues(env, chat, nowMs)).length;
+  await answer(data === 'w' ? 'Чат очищено' : mute ? 'Спершу виберіть чергу' : '');
+  if (mute) return;
+  const close = async () => { const gone = await telegram(env, 'deleteMessage', { chat_id: chat, message_id: tap.message.message_id }); if (!gone.ok) await edit({ text: 'Меню внизу, під полем для повідомлення.' }); };
   const range = data.match(/^t(\d{1,2})-(\d{1,2})$/), from = data.match(/^tf(\d{1,2})?$/);
   const ahead = data.match(/^a(\d+)$/);
   if (data === 'w') await clearChat(env, chat, nowMs);
-  else if (data === 'h') await edit(await home(env, chat, await todayBoard(env, nowMs), nowMs));
+  else if (data === 'h') await close();
+  else if (data === 'g') { await send(env, { chat_id: chat, ...(await home(env, chat, await todayBoard(env, nowMs), nowMs)) }, nowMs); await close(); }
   else if (data === 'A') await edit(await askAhead(env, chat));
   else if (data === 'T') await edit(await askTime(env, chat));
   else if (data[0] === 'd') await taskTap(env, chat, data, edit, nowMs);
   else if (data === 'c') await askCode(env, chat, nowMs);
-  else if (data === 'r') await edit(await restart(env, chat, await todayBoard(env, nowMs), nowMs));
+  else if (data === 'r') { await restart(env, chat, await todayBoard(env, nowMs), nowMs); await clearChat(env, chat, nowMs); }
   else if (data === 'a') await send(env, { chat_id: chat, ...(await askAhead(env, chat)) }, nowMs);
   else if (ahead && AHEAD[ahead[1]]) {
     const minutes = Number(ahead[1]), board = await todayBoard(env, nowMs), today = kyivDate(nowMs);
     // Про відключення, до якого лишилося менше за новий час, удруге не нагадуємо; про пізніші нагадаємо за новим часом.
     const marks = (await myQueues(env, chat, nowMs)).filter((x) => board[x.queue]?.slots).map((x) => env.DB.prepare('UPDATE subs SET reminded = ? WHERE chat = ? AND queue = ? AND reminded LIKE ?').bind(today + '|' + soon(board[x.queue].slots, kyivMinute(nowMs), minutes), chat, x.queue, today + '%'));
     await env.DB.batch([env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (chat) DO UPDATE SET ahead = ?4').bind(chat, ...DEFAULT_HOURS, minutes), ...marks]);
-    await edit(await home(env, chat, board, nowMs));
+    await edit({ text: 'Нагадаю за ' + AHEAD[minutes] + ' до відключення.', reply_markup: { inline_keyboard: [[{ text: 'Змінити', callback_data: 'A' }]] } });
   } else if (data === 't') await send(env, { chat_id: chat, ...(await askTime(env, chat)) }, nowMs);
   else if (from) {
     const hour = from[1] === undefined ? null : Number(from[1]);
@@ -691,7 +706,7 @@ async function botTap(env, tap, nowMs) {
       const moved = nextRestart(nowMs, [a, b], kyivDate(active));
       await env.DB.prepare('UPDATE chats SET active = ? WHERE chat = ?').bind(moved > nowMs ? moved : nextRestart(nowMs, [a, b]), chat).run();
     }
-    await edit(await home(env, chat, await todayBoard(env, nowMs), nowMs));
+    await edit({ text: 'Нагадування надходитимуть ' + hoursName([a, b]) + '.', reply_markup: { inline_keyboard: [[{ text: 'Змінити', callback_data: 'T' }]] } });
   }
 }
 
@@ -702,7 +717,14 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   const say = (text, keys) => send(env, { chat_id: chat, text, ...(keys ? { reply_markup: { inline_keyboard: keys } } : {}) }, nowMs);
   if (message.message_id) await remember(env, chat, message.message_id, nowMs);
   let [command, payload = ''] = String(message.text || '').trim().split(/\s+/);
-  const settings = await mySettings(env, chat);
+  const settings = await mySettings(env, chat), words = String(message.text || '').trim();
+  const pressed = words === TO_MENU ? 'today' : Object.keys(MENU).find((key) => MENU[key] === words);
+  if (pressed) {
+    if (settings.asking) await env.DB.prepare('UPDATE chats SET asking = 0 WHERE chat = ?').bind(chat).run();
+    await botUpdate(env, { message: { ...message, message_id: 0, text: { today: '/start', clear: '/clear', ahead: '/before', hours: '/time', tasks: '/tasks', code: '/code' }[pressed] } }, nowMs);
+    await telegram(env, 'deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {});
+    return;
+  }
   if (settings.asking > nowMs - 15 * 60000 && message.text) { // людина пише свою справу
     await env.DB.prepare('UPDATE chats SET asking = 0 WHERE chat = ?').bind(chat).run();
     if (!command.startsWith('/') && settings.paid > nowMs) {
@@ -727,12 +749,12 @@ async function botUpdate(env, update, nowMs = Date.now()) {
     if (free) await env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead, paid) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (chat) DO UPDATE SET paid = ?5').bind(chat, ...DEFAULT_HOURS, DEFAULT_AHEAD, ALWAYS).run();
     const row = mark && !free ? await env.DB.prepare('SELECT * FROM orders WHERE contact = ? AND paid > 0 ORDER BY chat IS NOT NULL, paid LIMIT 1').bind(mark).first() : null;
     const text = !mineOnly ? 'Потрібен ваш власний номер. Натисніть кнопку «Поділитися номером».' : free ? 'Для вашого номера автоматичні нагадування безкоштовні й без терміну.' : row ? await activate(env, chat, row, nowMs) : 'Оплати з цим номером не знайдено. Надішліть сюди код зі сторінки оплати.';
-    await send(env, { chat_id: chat, text, reply_markup: { remove_keyboard: true } }, nowMs);
+    await send(env, { chat_id: chat, text, reply_markup: menu(await mySettings(env, chat), nowMs) }, nowMs);
     await telegram(env, 'deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {}); // номер у чаті не лишаємо
     if (!row && !free) return;
     [command, payload] = ['/start', ''];
   } else if (byCode) {
-    await send(env, { chat_id: chat, text: await activate(env, chat, await env.DB.prepare('SELECT * FROM orders WHERE code = ?').bind(byCode[1]).first(), nowMs), reply_markup: { remove_keyboard: true } }, nowMs);
+    await send(env, { chat_id: chat, text: await activate(env, chat, await env.DB.prepare('SELECT * FROM orders WHERE code = ?').bind(byCode[1]).first(), nowMs) }, nowMs);
     [command, payload] = ['/start', byCode[2] || ''];
   }
   if (command === '/stop') {
@@ -761,7 +783,7 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   if (offered.length) {
     // Черги, які вже ввімкнено, продовжуємо: людина щойно прийшла із сайту.
     for (const x of mine) if (offered.includes(x.queue)) await follow(env, chat, x.queue, nowMs + WEEK, board, nowMs);
-    return void (await say(head + offered.map((q) => hoursText(board[q])).join('\n\n') + '\n\nДля якої черги надсилати нагадування? Можна вибрати кілька.', [...queueKeys(board, offered, mine.map((x) => x.queue)), ...SETTINGS, toSite()]));
+    return void (await say(head + offered.map((q) => hoursText(board[q])).join('\n\n') + '\n\nДля якої черги надсилати нагадування? Можна вибрати кілька.', [...queueKeys(board, offered, mine.map((x) => x.queue)), DONE, toSite()]));
   }
   if (!mine.length) return void (await say('Знайдіть на сайті свою адресу й натисніть «Сповіщати в Telegram». Бот покаже години відключень на сьогодні й нагадає про них.', [CODE_KEY, toSite()]));
   await send(env, { chat_id: chat, ...(await restart(env, chat, board, nowMs)) }, nowMs);
