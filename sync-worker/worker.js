@@ -151,7 +151,6 @@ async function sync(env, nowMs = Date.now()) {
   await env.DATA.put('schedules', JSON.stringify(next));
   if (botReady(env)) {
     try {
-      if (changed) await queueChanges(env, old.schedules, schedules, today);
       await watchErrors(env, next, nowMs);
     } catch (e) { console.error('bot', e.message); } // бот не має заважати графікам
   }
@@ -289,12 +288,17 @@ async function syncAddresses(env, nowMs = Date.now()) {
 }
 const json = (body, status = 200, ttl = 60) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=' + ttl } });
 
-// ---- Telegram-бот: сповіщення про новий або змінений графік ----
-// Зберігаємо лише номер чату й черги. Без TELEGRAM_BOT_TOKEN і бази DB бот вимкнений.
+// ---- Telegram-бот: години відключень на сьогодні й нагадування ----
+// Черга обленерго має код «3.1», черга Укрзалізниці «u2107» (її номер в API). Зберігаємо лише номер чату, черги й час нагадувань.
+// Підписка діє тиждень і продовжується тільки переходом із сайту. Про завтра бот не пише. Без TELEGRAM_BOT_TOKEN і бази DB він вимкнений.
 const QUEUES = [1, 2, 3, 4, 5, 6].flatMap((n) => [n + '.1', n + '.2']);
 const SITE = 'https://svitlo.yh-ua.com';
 const SEND_LIMIT = 25; // на безкоштовному тарифі до 50 запитів за один запуск
+const WEEK = 7 * 86400000;
+const REMIND = 30; // за скільки хвилин нагадувати, як і в календарі
+const DEFAULT_HOURS = [7, 23];
 const botReady = (env) => Boolean(env.TELEGRAM_BOT_TOKEN && env.DB);
+const toSite = (text = 'Відкрити сайт') => [{ text, url: SITE }];
 
 async function telegram(env, method, body) {
   const r = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/' + method, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
@@ -309,64 +313,124 @@ const getMeta = async (env, key) => (await env.DB.prepare('SELECT value FROM met
 const setMeta = (env, key, value) => env.DB.prepare('INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2').bind(key, value).run();
 
 async function setupBot(env) {
-  const url = env.BOT_URL + '/tg/hook';
-  if (!env.BOT_URL || (await getMeta(env, 'hook')) === url) return;
+  const url = env.BOT_URL + '/tg/hook', mark = url + '#3';
+  if (!env.BOT_URL || (await getMeta(env, 'hook')) === mark) return;
   const hook = await telegram(env, 'setWebhook', { url, secret_token: await hookSecret(env), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
   if (!hook.ok) { console.error('setWebhook', hook.status); return; }
-  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Вибрати чергу' }, { command: 'stop', description: 'Вимкнути сповіщення' }] });
-  await setMeta(env, 'hook', url);
+  await telegram(env, 'setMyCommands', { commands: [{ command: 'start', description: 'Відключення сьогодні' }, { command: 'time', description: 'Коли надсилати нагадування' }, { command: 'stop', description: 'Вимкнути нагадування' }] });
+  await setMeta(env, 'hook', mark);
+  const form = new FormData();
+  form.append('photo', JSON.stringify({ type: 'static', photo: 'attach://avatar' }));
+  form.append('avatar', new Blob([Uint8Array.from(atob(AVATAR), (x) => x.charCodeAt(0))], { type: 'image/jpeg' }), 'avatar.jpg');
+  const photo = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/setMyProfilePhoto', { method: 'POST', body: form, signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => ({}));
+  await setMeta(env, 'photo', photo.ok ? 'ok' : String(photo.description || 'немає відповіді').slice(0, 200));
 }
 
 const clock = (slot) => String(Math.floor(slot / 2)).padStart(2, '0') + (slot % 2 ? ':30' : ':00');
-function outageText(slots) {
+function rangesOf(slots) {
   const ranges = [];
   let start = null;
   [...slots, 0].forEach((off, i) => {
     if (off && start === null) start = i;
-    if (!off && start !== null) { ranges.push(clock(start) + '–' + clock(i)); start = null; }
+    if (!off && start !== null) { ranges.push([start, i]); start = null; }
   });
-  return ranges.length ? 'Без світла: ' + ranges.join(', ') : 'Відключень немає';
+  return ranges;
 }
-const dayTitle = (date, today) => (date === today ? 'сьогодні' : 'завтра') + ', ' + new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(date + 'T12:00:00Z'));
+const span = ([a, b]) => clock(a) + '–' + clock(b);
+const dayName = (date) => new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(new Date(date + 'T12:00:00Z'));
+function kyivMinute(ms) {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)).split(':').map(Number);
+  return h * 60 + m;
+}
 
-// Порівнює старі й нові графіки та ставить повідомлення в чергу на надсилання.
-async function queueChanges(env, before, after, today) {
-  const changed = Object.entries(after).filter(([key, item]) => before[key]?.slots.join('') !== item.slots.join(''));
-  for (const date of [...new Set(changed.map(([, item]) => item.today_date))]) {
-    const items = new Map(changed.filter(([, item]) => item.today_date === date).map(([key, item]) => [item.queue, { item, isNew: !before[key] }]));
-    const marks = [...items.keys()].map(() => '?').join(',');
-    const { results } = await env.DB.prepare('SELECT chat, group_concat(queue) AS queues FROM subs WHERE queue IN (' + marks + ') GROUP BY chat').bind(...items.keys()).all();
-    if (!results.length) continue;
-    const statements = [];
-    for (const row of results) {
-      const queues = row.queues.split(',').sort();
-      const isNew = queues.every((q) => items.get(q).isNew);
-      const text = (isNew ? 'Графік на ' : 'Графік змінився: ') + dayTitle(date, today) + '\n\n'
-        + queues.map((q) => 'Черга ' + q + '\n' + outageText(items.get(q).item.slots)).join('\n\n') + '\n\nДжерело: Хмельницькобленерго\n' + SITE;
-      statements.push(env.DB.prepare('DELETE FROM outbox WHERE chat = ? AND day = ?').bind(row.chat, date), env.DB.prepare('INSERT INTO outbox (chat, day, text) VALUES (?, ?, ?)').bind(row.chat, date, text));
-    }
-    for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+// Тижневий графік черги Укрзалізниці дізнаємося за однією з її адрес, бо іншого способу в API немає.
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+async function saveUz(env, place, data, stamp) {
+  for (const q of Array.isArray(data?.queues) ? data.queues.slice(0, 3) : []) {
+    if (!Number.isInteger(q.id) || !/^\d{1,2}(\.\d{1,2})?$/.test(String(q.number)) || !q.schedule) continue;
+    await env.DB.prepare('INSERT INTO uz (id, number, place, week, checked) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET number = ?2, place = ?3, week = ?4, checked = ?5').bind('u' + q.id, String(q.number), place, JSON.stringify(q.schedule), stamp).run();
   }
+}
+async function syncUz(env, nowMs) {
+  const { results } = await env.DB.prepare("SELECT id, place FROM uz WHERE id IN (SELECT queue FROM subs WHERE queue LIKE 'u%') ORDER BY checked LIMIT 10").all();
+  await Promise.all(results.map(async ({ id, place }) => {
+    try {
+      const r = await fetch(UZ + 'search?' + place, { headers: UA, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      await saveUz(env, place, await r.json(), nowMs);
+    } catch (e) { console.error('uz', id, e.message); } // лишається попередній графік
+  }));
+}
+
+// Сьогоднішні графіки всіх черг: { назва, slots }; slots = null, якщо оператор графіка ще не опублікував.
+async function todayBoard(env, nowMs) {
+  const data = (await env.DATA.get('schedules', 'json')) || { schedules: {} }, date = kyivDate(nowMs), board = {};
+  for (const q of QUEUES) board[q] = { name: 'Черга ' + q + ', обленерго', button: q + ' обленерго', slots: data.schedules[date + '|' + q]?.slots ?? null };
+  for (const row of (await env.DB.prepare('SELECT id, number, week FROM uz').all()).results) {
+    const day = JSON.parse(row.week)[WEEKDAYS[new Date(date + 'T12:00:00Z').getUTCDay()]] || [];
+    const intervals = day.map((x) => String(x).match(/(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})/)).filter(Boolean).map((m) => [m[1], m[2]]);
+    board[row.id] = { name: 'Черга ' + row.number + ', Укрзалізниця', button: row.number + ' Укрзалізниця', slots: toSlots(intervals) };
+  }
+  return board;
+}
+function hoursText({ name, slots }) {
+  const ranges = slots && rangesOf(slots);
+  return name + '\n' + (!ranges ? 'Графіка на сьогодні ще немає' : ranges.length ? 'Без світла:\n' + ranges.map(span).join('\n') : 'Відключень немає');
+}
+
+const inHours = (row, minute) => (row.start < row.stop ? minute >= row.start * 60 && minute < row.stop * 60 : minute >= row.start * 60 || minute < row.stop * 60);
+const soon = (slots, minute) => rangesOf(slots).filter(([a]) => a * 30 - REMIND <= minute).at(-1)?.[0] ?? -1;
+
+// Раз на 5 хвилин вирішує, кому що надіслати: графік на день, зміну графіка, нагадування або кінець підписки.
+async function plan(env, nowMs) {
+  const { results } = await env.DB.prepare('SELECT s.chat, s.queue, s.until, s.day, s.view, s.reminded, c.start, c.stop FROM subs s JOIN chats c ON c.chat = s.chat').all();
+  if (!results.length) return;
+  const board = await todayBoard(env, nowMs), today = kyivDate(nowMs), minute = kyivMinute(nowMs);
+  const letters = new Map(), statements = [];
+  const add = (chat, text, minutes) => { const x = letters.get(chat) || { texts: [], until: 0 }; x.texts.push(text); x.until = Math.max(x.until, nowMs + minutes * 60000); letters.set(chat, x); };
+  const left = 1440 - minute;
+  for (const row of results) {
+    const item = board[row.queue];
+    if (!inHours(row, minute)) continue;
+    if (row.until <= nowMs) {
+      add(row.chat, (item?.name || 'Черга') + '\nТиждень нагадувань закінчився. Щоб отримувати їх далі, відкрийте сайт і натисніть «Сповіщати в Telegram».', 1440);
+      statements.push(env.DB.prepare('DELETE FROM subs WHERE chat = ? AND queue = ?').bind(row.chat, row.queue));
+      continue;
+    }
+    if (!item?.slots) continue;
+    const view = item.slots.join(''), ranges = rangesOf(item.slots), told = row.day === today;
+    const morning = minute >= 420 || !inHours(row, 420); // на всю добу: графік дня о 07:00, а не опівночі
+    const mark = (text, minutes) => {
+      add(row.chat, text, minutes);
+      statements.push(env.DB.prepare('UPDATE subs SET day = ?, view = ?, reminded = ? WHERE chat = ? AND queue = ?').bind(today, view, today + '|' + soon(item.slots, minute), row.chat, row.queue));
+    };
+    if (told && row.view !== view) { mark('Графік на сьогодні змінився\n' + hoursText(item), left); continue; }
+    if (!told && morning && ranges.some(([, b]) => b * 30 > minute)) { mark('Сьогодні, ' + dayName(today) + '\n' + hoursText(item), left); continue; }
+    const next = ranges.find(([a]) => a * 30 >= minute && a * 30 - REMIND <= minute);
+    if (!next || row.reminded === today + '|' + next[0]) continue;
+    add(row.chat, 'За графіком світло вимкнуть о ' + clock(next[0]) + '\n' + item.name + '\nБез світла ' + span(next), Math.max(10, next[0] * 30 - minute));
+    statements.push(env.DB.prepare('UPDATE subs SET reminded = ? WHERE chat = ? AND queue = ?').bind(today + '|' + next[0], row.chat, row.queue));
+  }
+  for (const [chat, { texts, until }] of letters) statements.push(env.DB.prepare('INSERT INTO outbox (chat, until, text) VALUES (?, ?, ?)').bind(chat, until, texts.join('\n\n')));
+  for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
 }
 
 async function sendOutbox(env, nowMs) {
-  const today = kyivDate(nowMs);
-  const { results } = await env.DB.prepare('SELECT id, chat, day, text FROM outbox ORDER BY id LIMIT ?').bind(SEND_LIMIT).all();
+  const { results } = await env.DB.prepare('SELECT id, chat, until, text FROM outbox ORDER BY id LIMIT ?').bind(SEND_LIMIT).all();
   if (!results.length) return;
-  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Kyiv', hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowMs)));
-  const quiet = hour >= 23 || hour < 7; // уночі без звуку
   const statements = [];
   for (let i = 0; i < results.length; i += 5) {
     await Promise.all(results.slice(i, i + 5).map(async (row) => {
       const done = env.DB.prepare('DELETE FROM outbox WHERE id = ?').bind(row.id);
-      if (row.day < today) { statements.push(done); return; } // застаріле не надсилаємо
-      const sent = await telegram(env, 'sendMessage', { chat_id: row.chat, text: row.text, disable_notification: quiet, link_preview_options: { is_disabled: true } }).catch(() => ({ ok: false, status: 0 }));
+      if (row.until < nowMs) { statements.push(done); return; } // застаріле не надсилаємо
+      const sent = await telegram(env, 'sendMessage', { chat_id: row.chat, text: row.text, reply_markup: { inline_keyboard: [toSite()] } }).catch(() => ({ ok: false, status: 0 }));
       if (sent.ok) statements.push(done);
-      else if (sent.status === 403 || sent.status === 400) statements.push(done, env.DB.prepare('DELETE FROM subs WHERE chat = ?').bind(row.chat)); // бота заблоковано
+      else if (sent.status === 403 || sent.status === 400) statements.push(done, ...forget(env, row.chat)); // бота заблоковано
     }));
   }
   if (statements.length) await env.DB.batch(statements);
 }
+const forget = (env, chat) => ['subs', 'chats', 'outbox'].map((table) => env.DB.prepare('DELETE FROM ' + table + ' WHERE chat = ?').bind(chat));
 
 // Власник отримує повідомлення, якщо графіки не оновлюються або їх не вдалося прочитати.
 async function watchErrors(env, data, nowMs) {
@@ -384,60 +448,111 @@ async function watchErrors(env, data, nowMs) {
   if (next.bad !== state.bad || next.told !== state.told) await setMeta(env, 'alert', JSON.stringify(next));
 }
 
-const keyboard = (mine) => ({ inline_keyboard: [0, 1, 2, 3].map((row) => QUEUES.slice(row * 3, row * 3 + 3).map((q) => ({ text: (mine.includes(q) ? '✓ ' : '') + q, callback_data: 'q' + q }))) });
-const myQueues = async (env, chat) => (await env.DB.prepare('SELECT queue FROM subs WHERE chat = ? ORDER BY queue').bind(chat).all()).results.map((x) => x.queue);
-const follow = (env, chat, queue) => env.DB.prepare('INSERT OR IGNORE INTO subs (chat, queue) VALUES (?, ?)').bind(chat, queue).run();
+const myQueues = async (env, chat, nowMs) => (await env.DB.prepare('SELECT queue, until FROM subs WHERE chat = ? AND until > ? ORDER BY queue').bind(chat, nowMs).all()).results;
+const myHours = async (env, chat) => { const row = await env.DB.prepare('SELECT start, stop FROM chats WHERE chat = ?').bind(chat).first(); return row ? [row.start, row.stop] : DEFAULT_HOURS; };
+const two = (hour) => String(hour).padStart(2, '0') + ':00';
+const hoursName = ([a, b]) => (a === 0 && b === 24 ? 'протягом усієї доби' : 'з ' + two(a) + ' до ' + two(b));
+const queueKeys = (board, offered, mine) => offered.filter((q) => board[q]).map((q) => [{ text: (mine.includes(q) ? '✓ ' : '') + board[q].button, callback_data: 'q' + q }]);
+const TIME_KEY = [{ text: 'Змінити час нагадувань', callback_data: 't' }];
 
-async function currentText(env, queue) {
-  const data = (await env.DATA.get('schedules', 'json')) || { schedules: {} };
-  const today = kyivDate(Date.now()), dates = [today, kyivDate(Date.now() + 86400000)];
-  return dates.map((date) => { const item = data.schedules[date + '|' + queue]; return 'Графік на ' + dayTitle(date, today) + '\n' + (item ? outageText(item.slots) : 'Оператор його ще не опублікував'); }).join('\n\n');
+async function follow(env, chat, queue, until, board, nowMs) {
+  const item = board[queue], today = kyivDate(nowMs);
+  await env.DB.batch([
+    env.DB.prepare('INSERT OR IGNORE INTO chats (chat, start, stop) VALUES (?, ?, ?)').bind(chat, ...DEFAULT_HOURS),
+    // Сьогоднішні години людина щойно побачила, тому вдруге їх не надсилаємо.
+    env.DB.prepare('INSERT INTO subs (chat, queue, until, day, view, reminded) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (chat, queue) DO UPDATE SET until = max(until, ?3), day = ?4, view = ?5, reminded = ?6')
+      .bind(chat, queue, until, item.slots ? today : '', item.slots ? item.slots.join('') : '', item.slots ? today + '|' + soon(item.slots, kyivMinute(nowMs)) : ''),
+  ]);
 }
 
-async function botUpdate(env, update) {
-  const say = (chat, text, extra = {}) => telegram(env, 'sendMessage', { chat_id: chat, text, link_preview_options: { is_disabled: true }, ...extra });
-  const tap = update.callback_query;
-  if (tap) {
-    const queue = String(tap.data || '').slice(1), chat = tap.message?.chat?.id;
-    if (!chat || tap.message.chat.type !== 'private' || !QUEUES.includes(queue)) return;
-    const had = (await myQueues(env, chat)).includes(queue);
-    if (had) await env.DB.prepare('DELETE FROM subs WHERE chat = ? AND queue = ?').bind(chat, queue).run(); else await follow(env, chat, queue);
-    await telegram(env, 'answerCallbackQuery', { callback_query_id: tap.id, text: had ? 'Чергу ' + queue + ' вимкнено' : 'Чергу ' + queue + ' увімкнено' });
-    await telegram(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: tap.message.message_id, reply_markup: keyboard(await myQueues(env, chat)) });
+function timeKeys(from) {
+  if (from === undefined) return [[{ text: 'Уся доба', callback_data: 't0-24' }, { text: '07:00–23:00', callback_data: 't7-23' }], [{ text: 'Вибрати свої години', callback_data: 'tf' }]];
+  const hours = from === null ? Array.from({ length: 24 }, (_, h) => h) : Array.from({ length: 23 }, (_, i) => (from + i) % 24 + 1);
+  const keys = hours.map((h) => ({ text: two(h), callback_data: from === null ? 'tf' + h : 't' + from + '-' + h }));
+  return Array.from({ length: Math.ceil(keys.length / 4) }, (_, i) => keys.slice(i * 4, i * 4 + 4));
+}
+const askTime = async (env, chat) => ({ text: 'Коли надсилати нагадування?\nЗараз: ' + hoursName(await myHours(env, chat)) + '.', reply_markup: { inline_keyboard: timeKeys() } });
+
+async function botTap(env, tap, nowMs) {
+  const chat = tap.message?.chat?.id, data = String(tap.data || '');
+  if (!chat || tap.message.chat.type !== 'private') return;
+  const answer = (text) => telegram(env, 'answerCallbackQuery', { callback_query_id: tap.id, ...(text ? { text } : {}) });
+  const edit = (body) => telegram(env, 'editMessageText', { chat_id: chat, message_id: tap.message.message_id, ...body });
+  if (data[0] === 'q') {
+    const queue = data.slice(1), until = tap.message.date * 1000 + WEEK, board = await todayBoard(env, nowMs);
+    if (!board[queue]) return void (await answer());
+    if (!(until > nowMs)) return void (await answer('Тиждень минув. Відкрийте сайт і натисніть «Сповіщати в Telegram».'));
+    const had = (await myQueues(env, chat, nowMs)).some((x) => x.queue === queue);
+    if (had) await env.DB.prepare('DELETE FROM subs WHERE chat = ? AND queue = ?').bind(chat, queue).run(); else await follow(env, chat, queue, until, board, nowMs);
+    await answer(board[queue].name + (had ? ': нагадування вимкнено' : ': нагадування ввімкнено'));
+    const offered = (tap.message.reply_markup?.inline_keyboard || []).flat().map((x) => x.callback_data || '').filter((x) => x[0] === 'q').map((x) => x.slice(1));
+    await telegram(env, 'editMessageReplyMarkup', { chat_id: chat, message_id: tap.message.message_id, reply_markup: { inline_keyboard: [...queueKeys(board, offered, (await myQueues(env, chat, nowMs)).map((x) => x.queue)), TIME_KEY, toSite()] } });
     return;
   }
+  await answer();
+  const range = data.match(/^t(\d{1,2})-(\d{1,2})$/), from = data.match(/^tf(\d{1,2})?$/);
+  if (data === 't') await telegram(env, 'sendMessage', { chat_id: chat, ...(await askTime(env, chat)) });
+  else if (from) {
+    const hour = from[1] === undefined ? null : Number(from[1]);
+    if (hour === null || hour < 24) await edit({ text: hour === null ? 'З котрої години надсилати нагадування?' : 'З ' + two(hour) + '. До котрої години?', reply_markup: { inline_keyboard: timeKeys(hour) } });
+  } else if (range) {
+    const [a, b] = [Number(range[1]), Number(range[2])];
+    if (a > 23 || b < 1 || b > 24 || a === b) return;
+    await env.DB.prepare('INSERT INTO chats (chat, start, stop) VALUES (?1, ?2, ?3) ON CONFLICT (chat) DO UPDATE SET start = ?2, stop = ?3').bind(chat, a, b).run();
+    await edit({ text: 'Нагадування надходитимуть ' + hoursName([a, b]) + '.', reply_markup: { inline_keyboard: [TIME_KEY] } });
+  }
+}
+
+async function botUpdate(env, update, nowMs = Date.now()) {
+  if (update.callback_query) return botTap(env, update.callback_query, nowMs);
   const message = update.message, chat = message?.chat?.id;
   if (!chat || message.chat.type !== 'private') return;
+  const say = (text, keys) => telegram(env, 'sendMessage', { chat_id: chat, text, ...(keys ? { reply_markup: { inline_keyboard: keys } } : {}) });
   const [command, payload = ''] = String(message.text || '').trim().split(/\s+/);
   if (command === '/stop') {
-    await env.DB.batch([env.DB.prepare('DELETE FROM subs WHERE chat = ?').bind(chat), env.DB.prepare('DELETE FROM outbox WHERE chat = ?').bind(chat)]);
-    await say(chat, 'Сповіщення вимкнено. Щоб увімкнути знову, надішліть /start.');
-    return;
+    await env.DB.batch(forget(env, chat));
+    return void (await say('Нагадування вимкнено. Щоб увімкнути їх знову, відкрийте сайт.', [toSite()]));
   }
+  if (command === '/time') { const { text, reply_markup } = await askTime(env, chat); return void (await say(text, reply_markup.inline_keyboard)); }
   if (command === '/start' && payload.startsWith('owner_')) {
     const code = await getMeta(env, 'owner_code');
     if (code && payload === 'owner_' + code) {
       await env.DB.batch([env.DB.prepare("INSERT INTO meta (key, value) VALUES ('owner', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1").bind(String(chat)), env.DB.prepare("DELETE FROM meta WHERE key = 'owner_code'")]);
-      await say(chat, 'Готово. Сюди приходитимуть повідомлення, якщо графіки перестануть оновлюватися.');
-      return;
+      return void (await say('Готово. Сюди приходитимуть повідомлення, якщо графіки перестануть оновлюватися.'));
     }
   }
-  const asked = command === '/start' ? payload.match(/^q([1-6])-([12])$/) : null;
-  if (asked) {
-    const queue = asked[1] + '.' + asked[2];
-    await follow(env, chat, queue);
-    await say(chat, 'Сповіщення для черги ' + queue + ' увімкнено. Напишу, коли з’явиться або зміниться графік обленерго.\n\n' + (await currentText(env, queue)) + '\n\nЗмінити черги: /start\nВимкнути: /stop');
-    return;
+  const board = await todayBoard(env, nowMs), head = 'Сьогодні, ' + dayName(kyivDate(nowMs)) + '\n\n';
+  const date = (ms) => dayName(kyivDate(ms));
+  // Посилання із сайту: q3-1, u2107 або кілька черг через «_».
+  const codes = command === '/start' ? [...new Set(payload.split('_').map((x) => (x[0] === 'q' ? x.slice(1).replace('-', '.') : x)))] : [];
+  const offered = codes.filter((q) => board[q]);
+  if (!offered.length && codes.some((q) => /^u\d+$/.test(q))) return void (await say('Не вдалося відкрити графік цієї черги. Поверніться на сайт і натисніть «Сповіщати в Telegram» ще раз.', [toSite()]));
+  const hours = hoursName(await myHours(env, chat));
+  if (offered.length === 1) {
+    await follow(env, chat, offered[0], nowMs + WEEK, board, nowMs);
+    return void (await say(head + hoursText(board[offered[0]]) + '\n\nНагадаю за ' + REMIND + ' хвилин до відключення. Нагадування надходитимуть ' + hours + ' і діятимуть до ' + date(nowMs + WEEK) + '.', [TIME_KEY, toSite()]));
   }
-  await say(chat, 'Виберіть свою чергу, можна кілька. Напишу, коли з’явиться або зміниться графік обленерго.\n\nНе знаєте черги? Знайдіть її за адресою: ' + SITE, { reply_markup: keyboard(await myQueues(env, chat)) });
+  const mine = await myQueues(env, chat, nowMs);
+  if (offered.length) {
+    // Черги, які вже ввімкнено, продовжуємо на тиждень: людина щойно прийшла із сайту.
+    for (const x of mine) if (offered.includes(x.queue)) await follow(env, chat, x.queue, nowMs + WEEK, board, nowMs);
+    return void (await say(head + offered.map((q) => hoursText(board[q])).join('\n\n') + '\n\nДля якої черги надсилати нагадування? Можна вибрати кілька. Вони діятимуть до ' + date(nowMs + WEEK) + '.', [...queueKeys(board, offered, mine.map((x) => x.queue)), TIME_KEY, toSite()]));
+  }
+  if (!mine.length) return void (await say('Знайдіть на сайті свою адресу й натисніть «Сповіщати в Telegram». Бот покаже години відключень на сьогодні й нагадає про них.', [toSite()]));
+  await say(head + mine.map((x) => hoursText(board[x.queue] || { name: 'Черга', slots: null }) + '\nНагадування діють до ' + date(x.until)).join('\n\n') + '\n\nНагадування надходять ' + hours + '.', [TIME_KEY, toSite()]);
 }
 
 export default {
   async scheduled(event, env) {
-    // Адреси раз на годину, графіки кожні 15 хвилин, повідомлення бота щохвилини.
+    // Адреси раз на годину, графіки кожні 15 хвилин, нагадування кожні 5, надсилання щохвилини.
     if (event.cron === ADDRESS_CRON) return void (await syncAddresses(env));
-    if (event.cron !== '* * * * *' || new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) await sync(env);
-    if (botReady(env)) { await setupBot(env); await sendOutbox(env, Date.now()); }
+    const now = Date.now(), minute = new Date(event.scheduledTime).getUTCMinutes(), fresh = event.cron !== '* * * * *' || minute % 15 === 0;
+    if (fresh) await sync(env);
+    if (!botReady(env)) return;
+    await setupBot(env);
+    if (fresh) await syncUz(env, now);
+    if (fresh || minute % 5 === 0) await plan(env, now);
+    await sendOutbox(env, now);
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -463,9 +578,14 @@ export default {
       for (const k of ['region_id', 'city', 'street', 'house']) if (url.searchParams.has(k)) q.set(k, url.searchParams.get(k).slice(0, 120));
       try {
         const r = await fetch(UZ + uz[1] + '?' + q, { headers: UA, signal: AbortSignal.timeout(15000), cf: { cacheTtl: 300, cacheEverything: true } });
+        // Сайт просить запам'ятати чергу перед переходом у бот.
+        if (r.ok && uz[1] === 'search' && url.searchParams.has('bot') && botReady(env)) { await saveUz(env, q.toString(), await r.json(), Date.now()); return json({ ok: true }, 200, 0); }
         return r.ok ? json(await r.text(), 200, 300) : json({ error: 'uz_http_' + r.status }, 502, 0);
       } catch { return json({ error: 'uz_unavailable' }, 502, 0); }
     }
     return json({ error: 'not_found' }, 404);
   },
 };
+
+// Іконка бота (bot/avatar.jpg)
+const AVATAR = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAQDAwQDAwQEBAQFBQQFBwsHBwYGBw4KCggLEA4RERAOEA8SFBoWEhMYEw8QFh8XGBsbHR0dERYgIh8cIhocHRz/2wBDAQUFBQcGBw0HBw0cEhASHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBz/wAARCAKAAoADASIAAhEBAxEB/8QAHQABAAMBAQEBAQEAAAAAAAAAAAcICQYFAwQBAv/EAEEQAQABAwIBBggNBAIDAQEAAAABAgMEBQYRBwghMUFyEhMYN1FWlLQXIjI0NkJUVWGRkrGyFBbS01KBccHRofD/xAAbAQEAAwADAQAAAAAAAAAAAAAABAUGAQMHAv/EADoRAQABAwADDAcJAQEBAAAAAAABAgMEBRFxEhUWITEyUVKhscHRBhQzQVNykQciNDVhgYKSwuETI//aAAwDAQACEQMRAD8ArCA3qnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf2mmaqoppiZqmeERHaD+D+1UzTVNNUTFUTwmJ7H8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB6u3Nt6ru7WsTRtEwb2bqWXV4FqxajjM+mZnqiIjpmZ6IjplxMxEa5H4sHBydTzLGHhY93Jy8iuLdqzZomqu5VM8IpiI6ZmZX35u/Nbxdi04u5932bWVubhFzHw54V2sCeyZ7Krkenqpnq4z0uq5A+bjpPJJh29U1HxWobuvUcLmVw428WJjpotcfymrrn8IngnNnM/Sc3NduzydPT/wATrNjc/eq5VYucRzW8bfUZW59oWbWLubhNzIw44UWs+e2Y7Kbk+nqqnr4T0qEZ2Dk6ZmX8PNx7uNl49c27tm9RNNduqJ4TTMT0xMS2UQZy+c3HSeVvDuapp3itP3dZo4W8rhwt5URHRRd4flFXXH4xHAwNJzb1W73J09H/AAvWN196nlZrD1dx7b1XaOtZeja3g3sLUsSrwLti7HCY9ExPVMTHTEx0THTDymjiYmNcIIA5AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEhcknI9uDlf1+NP0m14nBszE5mo3aZ8VjUz/KqeymOmfwjjMfFddNumaqp1RDmImZ1Q8XYPJ9r3KXuKxoe38OcjKufGuXKui1Yo49Ndyr6tMfnPVETMxDSTkY5D9A5HNG8VhUxl63k0RGZqdynhXdnr8GmPqUcfqx+EzMy93k05L9vclO3rej6DjeDx4VZGVc4Teya4+tXV+fCOqOyHZsxnaQqyJ3FHFT3rCzZijjnlAFY7wAEX8s3IfoHLHo3ic2mMTW8eiYw9Tt08a7U9fg1R9eiZ66Z/8xMSzb3/AMn2vcmm4r+h7gw5sZVv41u5T02r9HZXbq+tTP5x1TETEw10cZyl8mG3+VXb1zR9exfCiONWPlW+EXsavh8qir946p7YWeDpCrHncV8dPc6L1iK+OOVksJC5W+R3cHI/r04GrWvHYF6ZnD1G1TPismmP41R20z0x+McJmPWnorpuUxVTOuJV8xMTqkAfbgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABYnm9c2XO5TL1jcG46L2FtGirwqKemm7nzE/Jo9FHpr/6p6eM09V69RZo3dc6ofVNM1TqhzPIXzfta5YtTjIr8ZgbXxq+GVqE09Ncx127UT8qv8eqnrnsidHNobP0XYmg4uiaBg28PTseOiijrrq7aqp66qp7ZnpehpOkYOg6bi6bpmJZxMDFoi3ZsWaYpoopjsiH7WUzM2vJq4+Kn3QsbVqLcfqAITtAAAAAAeHu/Z+i770HK0PX8G3madkR8aivrpq7KqZ66ao7JjpZxcunN+1rkd1Kci34zP2vkV8MbUIp6aJnqt3Yj5Nf49VXXHbEacvx6tpODrum5Wm6niWcvAyqJt3rF6mKqLlM9kxKbh5teNVxcdPvh1XbUXI/VjeLFc4XmyZ3Jpdv7g25Rezdo11eFXT01XcCZ7K/+VHor7Oqrp4TVXVq7N6i9Ru6J1wrqqJpnVIA7XyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AHZs3Mi9bs2bddy9cqiiiiiJmqqqZ4RERHXMryc3TmqW9B/pN176xaLuqxwu4ek3IiqjG7Yrux1TX6Keqnt4z8mNk5VGPRuq/p0vu3bmudUOP5unNUua7/Sbr33iVWtL6LuHpNyJivJ7Yrux1xR6Keurt4R0VXis2bePat2bNum3at0xTRRRHCmmI6IiIjqh/sZTJyq8ivdV/ToWVu3FEaoAEZ9gAAAAAAAAAP8AF21bv2q7V2im5auUzTXRXHGmqJ6JiY7YUe5xXNTuaJ/V7r2HiVXNM6bmZpFqJmrH7ZrtR20emnrp7OMdFN5BIxsqvHr3VH06XxctxXGqWMYvTzi+ara3B/V7r2Li0WtX6buZpVuIpoyu2a7UdVNz009VXZwn5VGr9i7jXrlm9brtXrVU0V266ZpqpqieExMT1TEtZjZVGRRuqPp0K25bmidUvmAkvgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAft0jR8/X9TxdM0vEvZmoZVcW7NizT4VddU9kQ9HZ2zdb37r+NoegYNzM1DInopp6KaKe2uqrqppjtmWjvIZyAaLyO6ZF+fF5+58mjhlajNPRTHbbtRPyaPx66uHGeyIhZmbRjU8fHV7odtq1Nyf0cxze+bLgcmVmxr+4qLOdu6unjRHyrWBEx8mj01+mv/AKp6OM1WIBlL16u9XNdc65WNNMUxqgAdT6AAAAAAAAAAAAAAFeecJzZ8DlPsX9e2/RZwd326eNX1bWfER8mv0V9kV/8AU9HCabDDts3q7NcV0Tql81UxVGqWOOsaNqG3tUytL1TDvYeoYlc272Pep8GuiqOyY/8A7i/C085cuQHReWLS5vR4vA3PjUcMXUYp+VHZbuxHyqP/ANp647YnOLeWzNb2Dr+Toev4NzE1DHnppq6ablPZXRV1VUz2TH78Wrw82jJp6KvfCuu2ptz+jwAE11AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADteTHkt3Dyr7ho0jQsbjFPCrJy7kTFnFomflVz+fCI6Z7O17vItyGa9yx6x4GJTOHoWNXEZmp3KeNFvt8CiPr18Ozs6JmY6OOkmw9gaDybbdx9D2/h04+Ja+NXXPTcv19tddX1qp//ADqjhERCsztIU48bijjq7nfZsTXxzyPF5JuR/b/JBoEadpFrxubeiJzNQu0x43Jrj0/8aY7KY6I/GZmZkAGXrrqrqmqqdcysIiIjVAA+XIAAAAAAAAAAAAAAAAAA4DlZ5INv8r236tN1i14rMtRM4eoWqY8bjVz2x6aZ6ONM9E/hMRMd+PqiuqiqKqZ1TDiYiY1SyZ5TuSzcPJPuGvSNdxuFNXGrGy7cTNnKoj61E/lxiemO3s48S1235sHQeUjbuRoe4MOnIw7vxqK46Llivsroq+rVH/2J4xMwzc5aeQvXuRzWPAyoqzNBya5jD1O3Rwor7fArj6lfDs7euOPTw1GDpGnIjcV8VXer71iaOOORFgCzdAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAnfkB5t+qcrOVb1bVPHaftG1X8fI4cLmXMT00WuPZ2TX1R1RxnjEdXzduazkb0/pN0bys3MbbnRcxsGeNN3Ojsqq7abc/nV2cI4TN88PDx9PxLGJiWLWPi2KIt2rNqmKaLdMRwimIjoiIjsUufpOLeu3Z5eno/6lWbG6+9VyPx7e27pe1NGxNH0bCs4Wm4lHgWrFqOEUx6fTMz1zM9MzPGXpgzszMzrlOAHAAAAAAAAAAAAAAAAAAAAAAAPM3Dt7S916Nl6PrOFZzdNy6PAu2LscYqj0+mJiemJjpiY4w9McxMxOuBm1y/c2/VOSbKuatpfjdQ2hdr4UZHDjcxJmeii7w7OyK+qeqeE8ImCGyuZh4+oYl/Ey7FrIxb9E27tm7TFVFymY4TTMT0TEx2KGc4nmtZGy5yt0bNsXcnbnTcycGONV3Bjtqp7arcfnT28Y4zGiwNJxc1W73L09P8A1BvWNz96nkVdAXSKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/Rg4OVqmbj4WFj3cnMyK4t2rNmiaq7lUzwimIjpmZB8KaZrqimmJmqZ4REdcro83XmoRa/pN2b/w+Nzou4ei3qfk9sV34nt7Yt/q/4uv5u/Ncxdh04u5t3WbWXufhFyxiTwrtYHon0VXI9PVT2cZ+Ms2z2fpPda7VieL3z5JtnH1ferfyIiIiIjhEdj+go0sAAAAAAAAAAAAAAAAAAAAAAAAAAAAfyYiYmJjjE9kv6AprziuahFz+r3XsDD4V9N3M0WzT0T2zXYj09s2/0/8AFS6qmaKppqiYqieExPXDZtWTnEc1zF33Tlbm2jZtYm5+m5fxI4UWs+e2fRTc/Hqq7eE/GXmBpPc6rV6eL3T5ol7H1/eoZ/D9Gdg5Wl5uRhZuPdxszHrm3ds3qJprt1RPCaZiemJh+doUIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB1PJ/ye6/ymbisaHt/Dm/k1/GuXKui1Yo7a7lX1aY/OeqImZiHzVVFMTVVOqHMRMzqh5e29taru/WsTRtEwbubqWXV4Fqzajpn0zM9UREdMzPREdMtFuQTm56TyR4dGpZ/itQ3deo4XcvhxoxomOmi1x6vRNXXP4R0Oi5GeRDQORzRfE4NMZetZFERmanco4XLs9fg0/8KInqpj/zPGUns1n6Sm9/87fFT3/8T7NiKOOrlAFSkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIN5fObnpPK5hXNT0/xWn7us0cLWXw4UZMRHRRe4dfoirrj8Y6GdW5NtartDWsvRtbwbuFqWJV4F2zdjpj0TE9UxMdMTHRMdMNh0Ycs3IhoHLHovic6mMTWseiYw9Tt0cblqevwao+vRM9dM/+Y4StsDSU2f8A53OOnu/4jXrG646eVlkOp5QOT3X+TPcV/Q9wYc2Mmj41u5T02r9HZXbq+tTP5x1TETEw5ZpaaoqiKqZ1wgzExOqQB9OAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEychXN91nli1KMm54zA2tjV8MnUJp6bkx127UT8qv0z1U9c8eiJ67t2i1TNdc6ohzTTNU6oc9yR8jm4OWDXowNJt+JwLMxOZqN2mfFY1M/yqnspjpn8I4zGk/JryYbe5KtvW9H0DF8CJ4VZGVc4Teya4j5VdXb28I6o7IettHZ+i7F0HF0TQMG3hadjx8Wijrqntqqnrqqntmel7jLZufVkzqjip6PNY2rMW+P3gCvdwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADjeUrkw29yq7euaPr+L4cRxqx8q3wi9jVzHyqKuzs4x1T2wzY5XORzcHI/r04GrW/HYF6ZnD1G1TPismmP41R20z0x+McJnVl4e7tn6LvrQcrRNfwbebp2RHxqK+umeyqmeumqOyY6VhhZ9WNOqeOno8nTdsxXx+9j+Jk5deb7rPI7qU5NvxmftbJr4Y2oRT025nqt3Yj5Nfonqq644dMRDbU2rtF2mK6J1xKuqpmmdUgDscAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOl2LXtO1uHHvb0jVbmh2vj3MfS7dFV2/MdVEzVXT4NM9sxxnsjhx4xdDSeehyXaFpuLpumbb3HiYGLRFuzYs4eNTRbpjsiIvqFCJkYdvImJua+J2UXaqOa0C8ubk8+5t0+y4/+88ubk8+5t0+y4/+9n6I+9ON0T9X36zW0C8ubk8+5t0+y4/+88ubk8+5t0+y4/8AvZ+hvTjdE/U9ZraT8n/Ou2Zykbv03bGlaZr9nP1CbkW7mXYs02o8C3VXPGabtU9VE9UT08E6sx+ap5/dod7K91vNOFLpLGox7sUW+TV5pdiua6dcgCvdwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgrlA512zOTjd+pbY1XTNfvZ+nzbi5cxLFmq1Ph26a44TVdpnqrjriOninVmNzq/P5u/vYvutlYaNxqMi7NFzk1eTpv1zRTrhZ/wAubk8+5t0+y4/+88ubk8+5t0+y4/8AvZ+i63pxuifqies1tAvLm5PPubdPsuP/ALzy5uTz7m3T7Lj/AO9n6G9ON0T9T1mtfXVuehyXa7puVpup7b3Hl4GVRNu9YvYeNVRcpnsmJvqXb6r2nd3DkXtmRqtvQ7vx7djVLdFN2xM9dETTXV4VMdkzwnsnjw4zzYkY+Hbx5mbevjfFd2qvnACW6wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEyc1Tz+7Q72V7reacMx+ap5/dod7K91vNOGZ017eNnjKfi8ydoAqEkAAAAc1v76MZXeo/lDpXNb++jGV3qP5Qq9N/luR8lXdKXgfibfzR3ocAeBvQgAAAH1xvnFnvx+6wavmN84s9+P3WDel/Z9zcj+P+mX9IuW3+/gK+ZPzi935/dYNXzJ+cXu/P7uPtB5uP8Ay/yejvLc/bxfIB5q1AAAACY9g/RjF71f8pdK5rYP0Yxe9X/KXSvfNCfluP8AJT3Q89z/AMTc+ae8AWiIAAAAMxudX5/N397F91stOWY3Or8/m7+9i+62VvoX287PGEbK5kbUOANMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJk5qnn92h3sr3W804Zj81Tz+7Q72V7reacMzpr28bPGU/F5k7QBUJIAAAA5rf30Yyu9R/KHSua399GMrvUfyhV6b/AC3I+SrulLwPxNv5o70OAPA3oQAAAD643ziz34/dYNXzG+cWe/H7rBvS/s+5uR/H/TL+kXLb/fwFfMn5xe78/usGr5k/OL3fn93H2g83H/l/k9HeW5+3i+QDzVqAAAAEx7B+jGL3q/5S6VzWwfoxi96v+Uule+aE/Lcf5Ke6Hnuf+JufNPeALREAAAAGY3Or8/m7+9i+62WnLMbnV+fzd/exfdbK30L7ednjCNlcyNqHAGmQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEyc1Tz+7Q72V7reacMx+ap5/dod7K91vNOGZ017eNnjKfi8ydoAqEkAAAAc1v76MZXeo/lDpXNb++jGV3qP5Qq9N/luR8lXdKXgfibfzR3ocAeBvQgAAAH1xvnFnvx+6wavmN84s9+P3WDel/Z9zcj+P8Apl/SLlt/v4CvmT84vd+f3WDV8yfnF7vz+7j7Qebj/wAv8no7y3P28XyAeatQAAAAmPYP0Yxe9X/KXSua2D9GMXvV/wApdK980J+W4/yU90PPc/8AE3PmnvAFoiAAAADMbnV+fzd/exfdbLTlmNzq/P5u/vYvutlb6F9vOzxhGyuZG1DgDTIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACZOap5/dod7K91vNOGY/NU8/u0O9le63mnDM6a9vGzxlPxeZO0AVCSAAAAPJ3JpdetaVcwbdym3Vdqp4VVRxiOE8f8A09Z/iv5Vvvf+pdGTZov2qrNyNdNUap2TxS7LVdVuuK6eWONG3wYZf2+x+iT4MMv7fY/RKTBneBuifhz/AGnzWW/eZ1uyEZ/Bhl/b7H6JPgwy/t9j9EpMDgbon4c/2nzN+8zrdkIz+DDL+32P0SfBhl/b7H6JSYHA3RPw5/tPmb95nW7IRra5M8q3dor/AK+zPg1RPyJSUC10bofE0ZFUYtOrdatfHM8m3ah5WbeytX/rOvUI1u8meVcu11/19mPCqmfkSkoNJaHxNJxTGVTr3OvVxzHLs2GLm3sXX/5Tq1oz+DDL+32P0SfBhl/b7H6JSYKrgbon4c/2nzTN+8zrdkIz+DDL+32P0SfBhl/b7H6JSYHA3RPw5/tPmb95nW7IRn8GGX9vsfok+DDL+32P0SkwOBuifhz/AGnzN+8zrdkPJ23pdei6Vbwblym5Vaqq41UxwieM8f8A29Z/ij5Vzvf+of7aLGs0WLVNm3zaY1RsjihW3a6rlc11cs8YA73WAAAAMxudX5/N397F91stOWY3Or8/m7+9i+62VvoX287PGEbK5kbUOANMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJk5qnn92h3sr3W804Zj81Tz+7Q72V7reacMzpr28bPGU/F5k7QBUJIAAAA8/WdTs6Ng1Zt+muq1aqjjFuImrp6O2Y9L0HNb++jGV3qP5Qg6Tv14+HdvW+WmmZjbEa0jFtxcv0UVckzEPw/CZpP2fO/RR/kfCZpP2fO/RR/kioeVcNdKdNP0a3ePE6J+qVfhM0n7Pnfoo/yPhM0n7Pnfoo/wAkVBw10p00/Q3jxOifqlX4TNJ+z536KP8AI+EzSfs+d+ij/JFQcNdKdNP0N48Ton6pXo5SdKuV00Rj5vGqYiONFH+TsVfMb5xZ78fusG2fonprK0pTenJmPu7nVqjVy6/JSaYwbWJNH/l79fgOOr5SdKt11UTj5vGmZieFFH+TsVfMn5xe78/uelmmsrRdNmcaY+9uteuNfJq83Gh8G1lzXF33avFKHwmaT9nzv0Uf5HwmaT9nzv0Uf5IqGM4a6U6afovN48Ton6pV+EzSfs+d+ij/ACPhM0n7Pnfoo/yRUHDXSnTT9DePE6J+qVfhM0n7Pnfoo/yPhM0n7Pnfoo/yRUHDXSnTT9DePE6J+qeNG1OzrODTm2Ka6bV2qeEXIiKujo7Jn0PQc1sH6MYver/lLpXqujL9eRh2r1zlqpiZ2zGtksq3Fu/XRTyRMwAJyOAAAAMxudX5/N397F91stOWY3Or8/m7+9i+62VvoX287PGEbK5kbUOANMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJk5qnn92h3sr3W804Zj81Tz+7Q72V7reacMzpr28bPGU/F5k7QBUJIAAAA5rf30Yyu9R/KHSua399GMrvUfyhV6b/Lcj5Ku6UvA/E2/mjvQ4A8DehAAAAPrjfOLPfj91g1fMb5xZ78fusG9L+z7m5H8f9Mv6Rctv9/AV8yfnF7vz+6wavmT84vd+f3cfaDzcf8Al/k9HeW5+3i+QDzVqAAAAEx7B+jGL3q/5S6VzWwfoxi96v8AlLpXvmhPy3H+Snuh57n/AIm58094AtEQAAAAZjc6vz+bv72L7rZacsxudX5/N397F91srfQvt52eMI2VzI2ocAaZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAATJzVPP7tDvZXut5pwzH5qnn92h3sr3W804ZnTXt42eMp+LzJ2gCoSQAAABzW/voxld6j+UOlc1v76MZXeo/lCr03+W5HyVd0peB+Jt/NHehwB4G9CAAAAfXG+cWe/H7rBq+Y3ziz34/dYN6X9n3NyP4/6Zf0i5bf7+Ar5k/OL3fn91g1fMn5xe78/u4+0Hm4/8v8AJ6O8tz9vF8gHmrUAAAAJj2D9GMXvV/yl0rmtg/RjF71f8pdK980J+W4/yU90PPc/8Tc+ae8AWiIAAAAMxudX5/N397F91stOWY3Or8/m7+9i+62VvoX287PGEbK5kbUOANMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJk5qnn92h3sr3W804Zj81Tz+7Q72V7reacMzpr28bPGU/F5k7QBUJIAAAA5rf30Yyu9R/KHSvhmYdjPsVWMm1Tds1cJmirqngh6QxqsrFu49M6pqpmPrGp3Y12LV6i5PJExKvwm/8AtLRPu2x+Un9paJ922Pyl5rwBzfi09vk1HCGx1J7PNCAm/wDtLRPu2x+Un9paJ922Pyk4A5vxae3yOENjqT2eaEBN/wDaWifdtj8pP7S0T7tsflJwBzfi09vkcIbHUns80K43ziz34/dYN40bU0WmYmNOsxMdMTwl6viKfTX+ur/61no1oK/oiLsXaoq3erk1+7X+n6qjSmkLeZNG4iY1a+3U+ivmT84vd+f3T/4in01/rq/+vKnami1TMzp1mZnpmeEuPSXQV/S8WotVRTuNfLr9+r9P0NF6Qt4c1TXEzr1dmtCAm/8AtLRPu2x+Un9paJ922PyllOAOb8Wnt8lvwhsdSezzQgJv/tLRPu2x+Un9paJ922Pyk4A5vxae3yOENjqT2eaEBN/9paJ922Pyk/tLRPu2x+UnAHN+LT2+RwhsdSezzfj2D9GMXvV/yl0r4YeHYwLFNjGtU2rNPGYop6o4vu9K0fj1YuLasVTrmmmI+kamXybsXb1dyOSZmQBMdIAAAAzG51fn83f3sX3Wy05Zjc6vz+bv72L7rZW+hfbzs8YRsrmRtQ4A0yAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmTmqef3aHeyvdbzThmPzVPP7tDvZXut5pwzOmvbxs8ZT8XmTtAFQkgAAAAAAAAAAAAAAAAAAAAAAAAAAAAADMbnV+fzd/exfdbLTlmNzq/P5u/vYvutlb6F9vOzxhGyuZG1DgDTIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACZOap5/dod7K91vNOGY/NU8/u0O9le63mnDM6a9vGzxlPxeZO0AVCSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMxudX5/N397F91stOWY3Or8/m7+9i+62VvoX287PGEbK5kbUOANMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJk5qnn92h3sr3W804Zj81Tz+7Q72V7reacMzpr28bPGU/F5k7QBUJIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAzG51fn83f3sX3Wy05Zjc6vz+bv72L7rZW+hfbzs8YRsrmRtQ4A0yAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmTmqef3aHeyvdbzThkfyab6yOTTe2lbpxMS1l5Gnzcmmxdqmmmvw7dVueMx09VfH/pYjy79xeqWle0XFJpLCvX7sVW44tXjKXYu00U6ql6BRfy79xeqWle0XDy79xeqWle0XFdvVk9Xth3esW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+legUX8u/cXqlpXtFw8u/cXqlpXtFw3qyer2wesW+lehmNzq/P5u/vYvutlKPl37i9UtK9ouK78pe+sjlK3tqu6crEtYmRqM25qsWqpqpo8C3TbjhM9PVRx/7WOjcK9YuzVcji1eMOm/dprp1UuTAXaIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//2Q==';

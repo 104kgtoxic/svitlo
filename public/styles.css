@@ -79,6 +79,8 @@ button{cursor:pointer}
 .back{margin-bottom:14px}
 .notify{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:20px;color:var(--soft)}
 .notify .remind{margin:0}
+.notify span a{color:inherit}
+.notify span{flex:1 1 260px;max-width:64ch}
 .text-button{padding:8px 0;border:0;background:none;color:var(--soft);font-size:17px;text-decoration:underline;text-underline-offset:4px}
 .text-button:hover{color:var(--ink)}
 @media (max-width:479px){.address-tabs{flex-wrap:nowrap;gap:8px;margin:0 -20px 18px;padding:0 20px;overflow-x:auto;scrollbar-width:none}.address-tabs button{flex:none;padding:0 13px;font-size:16px}.place-actions{gap:0 14px}.place-actions .text-button{font-size:16px}}

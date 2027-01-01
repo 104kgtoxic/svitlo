@@ -214,6 +214,8 @@ async function findUzAssignments(streetMeta, houseValue) {
       supplier_name: 'АТ «Укрзалізниця»',
       supplier_slug: 'ukrzaliznytsia',
       queue: queue.number,
+      uzId: queue.id,
+      uzPlace: { region_id: UZ_REGION_ID, city: streetMeta.uzCity, street: streetMeta.uzStreet, house: houseValue },
       source: 'energy.uz.gov.ua',
       uzSchedule: [uzScheduleFor(queue, 0), uzScheduleFor(queue, 1)],
     }));
@@ -411,13 +413,33 @@ function renderTomorrowStatus(ranges) {
   return '<p class="status-line">' + (ranges.length ? 'Графік на завтра' : 'За графіком завтра відключень немає') + '</p>';
 }
 
-// Сповіщення є лише для черг обленерго: графік Укрзалізниці сталий на тиждень.
-function notifyLink(item) {
+// Код черги для бота: q3-1 (обленерго) або u2107 (Укрзалізниця).
+function botCode(item) {
+  if (item.uzSchedule) return Number.isInteger(item.uzId) ? 'u' + item.uzId : '';
   const queue = String(item.queue).match(/^([1-6])\.([12])$/);
-  if (item.uzSchedule || !queue) return '';
-  return '<p class="notify"><a class="remind" href="https://t.me/svitlo_yh_bot?start=q' + queue[1] + '-' + queue[2] + '" target="_blank" rel="noopener">Сповіщати в Telegram</a>'
-    + '<span>Бот напише, коли з’явиться або зміниться графік.</span></p>';
+  return queue ? 'q' + queue[1] + '-' + queue[2] : '';
 }
+
+// Бот отримує черги всіх збережених адрес, щоб людина вибрала потрібну. Самі адреси не передаємо.
+function notifyLink() {
+  const codes = [...new Set([...shownAssignments.map(botCode), ...addresses.list.flatMap((item) => item.codes || [])].filter(Boolean))];
+  while (codes.join('_').length > 64) codes.pop();
+  if (!codes.length) return '';
+  const start = codes.join('_');
+  // На комп'ютері відкриваємо програму Telegram напряму: t.me у частини мереж недоступний.
+  const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const app = 'tg://resolve?domain=svitlo_yh_bot&start=' + start;
+  return '<p class="notify"><a class="remind" href="' + (desktop ? esc(app) + '"' : 'https://t.me/svitlo_yh_bot?start=' + start + '" target="_blank" rel="noopener"') + '>Сповіщати в Telegram</a>'
+    + '<span>Бот покаже години відключень на сьогодні й нагадає про них. Діє тиждень.'
+    + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>';
+}
+
+// Бот має знати графік черги Укрзалізниці, тому перед переходом програма один раз його читає.
+$('result-body').addEventListener('click', (event) => {
+  if (!event.target.closest('.notify a')) return;
+  const places = [...shownAssignments.map((item) => item.uzPlace), ...addresses.list.map((item) => item.uzPlace)].filter(Boolean).map((place) => new URLSearchParams({ ...place, bot: 1 }).toString());
+  new Set(places).forEach((query) => { fetch(SYNC_URL + '/uz/search?' + query, { keepalive: true }).catch(() => {}); });
+});
 
 function renderSchedule(item) {
   const day = shownDay;
@@ -430,7 +452,7 @@ function renderSchedule(item) {
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував.'
-      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + notifyLink(item) + '</section>';
+      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + '</section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
@@ -449,7 +471,7 @@ function renderSchedule(item) {
   const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
   return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
     + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
-    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p>' + notifyLink(item) + '</section>';
+    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p>' + '</section>';
 }
 
 function providerLabel(item) {
@@ -508,7 +530,7 @@ function renderResult(assignments, addressLabel) {
   $('result-address').textContent = addressLabel;
   document.body.classList.add('has-result');
   $('result-body').innerHTML = assignments.length
-    ? assignments.map(renderSchedule).join('')
+    ? assignments.map(renderSchedule).join('') + notifyLink()
     : '<div class="address-warning"><strong>Не знайшли чергу для цього номера</strong><span>Оператор не вказав її у своїх списках. Перевірте номер будинку або зателефонуйте в обленерго.</span></div>';
 }
 
@@ -536,6 +558,7 @@ function storeAddresses() {
 function saveAddress(entry) {
   const known = addresses.list.findIndex((item) => sameAddress(item, entry));
   if (known >= 0) {
+    addresses.list[known] = entry;
     // Таку адресу вже збережено: друга копія не потрібна.
     if (!addingAddress && known !== addresses.current) addresses.list.splice(addresses.current, 1);
   } else if (addingAddress) addresses.list.push(entry);
@@ -615,7 +638,7 @@ async function showSelectedAddress(houseValue) {
   if (ticket !== showTicket) return;
   shownDay = 0;
   unsavedResult = !assignments.length;
-  if (assignments.length) saveAddress({ settlement: selectedSettlement.label, street: selectedStreetLabel, house: houseValue });
+  if (assignments.length) saveAddress({ settlement: selectedSettlement.label, street: selectedStreetLabel, house: houseValue, codes: assignments.map(botCode).filter(Boolean), uzPlace: assignments.find((item) => item.uzPlace)?.uzPlace });
   renderAddresses();
   renderResult(assignments, addressLabel);
   result.hidden = false;
