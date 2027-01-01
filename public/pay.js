@@ -34,6 +34,13 @@ function showContact() {
   Object.assign($('contact'), { type: phone ? 'tel' : 'email', inputMode: phone ? 'tel' : 'email', autocomplete: phone ? 'tel' : 'email', placeholder: phone ? '067 123 45 67' : 'name@example.com' });
   fail('');
 }
+// Суцільний номер телефон сприймає як одне слово й ставить курсор лише в кінець. Після введення ділимо його на групи,
+// щоб можна було торкнутися потрібних цифр. Під час набору нічого не змінюємо, щоб курсор не стрибав.
+$('contact').addEventListener('blur', () => {
+  if (way() !== 'phone') return;
+  const local = $('contact').value.replace(/\D/g, '').match(/^(38)?(0\d{2})(\d{3})(\d{2})(\d{2})$/);
+  if (local) $('contact').value = (local[1] ? '+38 ' : '') + local.slice(2).join(' ');
+});
 document.querySelectorAll('[name="way"]').forEach((input) => input.addEventListener('change', () => { $('contact').value = ''; showContact(); }));
 
 const plan = () => document.querySelector('[name="months"]:checked');
