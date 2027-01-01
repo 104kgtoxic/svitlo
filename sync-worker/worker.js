@@ -509,7 +509,7 @@ function timeKeys(from) {
 const aheadKeys = (ahead) => { const key = (m) => ({ text: (m === ahead ? '✓ ' : '') + 'за ' + AHEAD[m], callback_data: 'a' + m }); return [[15, 30].map(key), [45, 60].map(key), [key(120)]]; };
 const askTime = async (env, chat) => ({ text: 'У які години надсилати нагадування?\nЗараз: ' + hoursName((await mySettings(env, chat)).hours) + '.', reply_markup: { inline_keyboard: timeKeys() } });
 const askAhead = async (env, chat) => ({ text: 'За скільки до відключення нагадати?', reply_markup: { inline_keyboard: aheadKeys((await mySettings(env, chat)).ahead) } });
-const lifeText = ({ hours, paid }, nowMs) => (paid > nowMs ? 'Автоматичні нагадування оплачено до ' + dayName(kyivDate(paid)) + '.' : 'Бот працює до завтра, ' + two(restartHour(hours)) + '. Потім його треба перезапустити.');
+const lifeText = ({ hours, paid }, nowMs) => (paid >= ALWAYS ? 'Нагадування працюють автоматично, без оплати.' : paid > nowMs ? 'Автоматичні нагадування оплачено до ' + dayName(kyivDate(paid)) + '.' : 'Бот працює до завтра, ' + two(restartHour(hours)) + '. Потім його треба перезапустити.');
 
 // Головний екран: відключення на сьогодні й налаштування людини.
 async function home(env, chat, board, nowMs) {
@@ -530,6 +530,7 @@ async function restart(env, chat, board, nowMs) {
 // ---- Оплачений місяць ----
 // Оплата проходить на сайті. Замовлення зберігає код і відбиток телефону чи пошти (HMAC), але не самі контакти.
 const PRICE = 35; // грн
+const ALWAYS = Date.UTC(2100, 0, 1); // безкоштовні номери з таблиці free
 const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const payReady = (env) => botReady(env) && env.PAY_TEST === '1'; // справжню оплату ще не підключено
 async function payKey(env) {
@@ -638,11 +639,14 @@ async function botUpdate(env, update, nowMs = Date.now()) {
   }
   if (message.contact) {
     const mineOnly = message.contact.user_id === message.from?.id, phone = phoneDigits(message.contact.phone_number);
-    const row = mineOnly && phone ? await env.DB.prepare('SELECT * FROM orders WHERE contact = ? AND paid > 0 ORDER BY chat IS NOT NULL, paid LIMIT 1').bind(await printHex(env, 'phone:' + phone)).first() : null;
-    const text = !mineOnly ? 'Потрібен ваш власний номер. Натисніть кнопку «Поділитися номером».' : row ? await activate(env, chat, row, nowMs) : 'Оплати з цим номером не знайдено. Надішліть сюди код зі сторінки оплати.';
+    const mark = mineOnly && phone ? await printHex(env, 'phone:' + phone) : '';
+    const free = mark && (await env.DB.prepare('SELECT contact FROM free WHERE contact = ?').bind(mark).first());
+    if (free) await env.DB.prepare('INSERT INTO chats (chat, start, stop, ahead, paid) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (chat) DO UPDATE SET paid = ?5').bind(chat, ...DEFAULT_HOURS, DEFAULT_AHEAD, ALWAYS).run();
+    const row = mark && !free ? await env.DB.prepare('SELECT * FROM orders WHERE contact = ? AND paid > 0 ORDER BY chat IS NOT NULL, paid LIMIT 1').bind(mark).first() : null;
+    const text = !mineOnly ? 'Потрібен ваш власний номер. Натисніть кнопку «Поділитися номером».' : free ? 'Для вашого номера автоматичні нагадування безкоштовні й без терміну.' : row ? await activate(env, chat, row, nowMs) : 'Оплати з цим номером не знайдено. Надішліть сюди код зі сторінки оплати.';
     await send(env, { chat_id: chat, text, reply_markup: { remove_keyboard: true } }, nowMs);
     await telegram(env, 'deleteMessage', { chat_id: chat, message_id: message.message_id }).catch(() => {}); // номер у чаті не лишаємо
-    if (!row) return;
+    if (!row && !free) return;
     [command, payload] = ['/start', ''];
   } else if (byCode) {
     await send(env, { chat_id: chat, text: await activate(env, chat, await env.DB.prepare('SELECT * FROM orders WHERE code = ?').bind(byCode[1]).first(), nowMs), reply_markup: { remove_keyboard: true } }, nowMs);
