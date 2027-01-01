@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://svitlo.yh-ua.com/sitemap.xml

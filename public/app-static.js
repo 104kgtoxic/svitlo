@@ -647,7 +647,7 @@ async function renderBanners() {
   };
   root.innerHTML = (config.slots || []).map((slot) => {
     const ads = (slot.ads || []).filter(actual).slice(0, 2);
-    if (!ads.length) return '<div class="bn-free"><span>Тут може бути реклама вашого бізнесу.</span><button type="button" data-open-ad-contact>Розмістити рекламу</button></div>';
+    if (!ads.length) return '<div class="bn-free"><span>Тут може бути ваша реклама.</span><button type="button" data-open-ad-contact>Розмістити рекламу</button></div>';
     // Одна реклама: друге місце в каруселі пропонуємо іншому рекламодавцю.
     const cards = ads.map(card);
     const names = ads.map((ad) => ad.title);
