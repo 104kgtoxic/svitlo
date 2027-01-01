@@ -421,7 +421,7 @@ function renderSchedule(item) {
     return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p></section>';
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
-    return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував. Ми перевіряємо кожні 15 хвилин, і графік з’явиться тут сам.'
+    return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував.'
       + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
   }
   const slots = scheduleSlots(schedule);
