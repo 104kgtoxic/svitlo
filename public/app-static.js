@@ -411,6 +411,14 @@ function renderTomorrowStatus(ranges) {
   return '<p class="status-line">' + (ranges.length ? 'Графік на завтра' : 'За графіком завтра відключень немає') + '</p>';
 }
 
+// Сповіщення є лише для черг обленерго: графік Укрзалізниці сталий на тиждень.
+function notifyLink(item) {
+  const queue = String(item.queue).match(/^([1-6])\.([12])$/);
+  if (item.uzSchedule || !queue) return '';
+  return '<p class="notify"><a class="remind" href="https://t.me/svitlo_yh_bot?start=q' + queue[1] + '-' + queue[2] + '" target="_blank" rel="noopener">Сповіщати в Telegram</a>'
+    + '<span>Бот напише, коли з’явиться або зміниться графік.</span></p>';
+}
+
 function renderSchedule(item) {
   const day = shownDay;
   const dayName = day ? 'завтра' : 'сьогодні';
@@ -422,7 +430,7 @@ function renderSchedule(item) {
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував.'
-      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
+      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + notifyLink(item) + '</section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
@@ -441,7 +449,7 @@ function renderSchedule(item) {
   const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
   return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
     + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
-    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
+    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p>' + notifyLink(item) + '</section>';
 }
 
 function providerLabel(item) {
