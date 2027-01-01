@@ -401,6 +401,14 @@ function checkedLabel() {
   return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(checked);
 }
 
+// Укрзалізниця публікує графік на тиждень: пишемо його години, а не те, чи є світло зараз.
+function renderWeeklyStatus(ranges) {
+  const next = ranges.find(([, end]) => end * 30 > minuteOfDay());
+  const line = next ? 'За графіком без світла ' + slotLabel(next[0]) + '–' + slotLabel(next[1])
+    : (ranges.length ? 'За графіком сьогодні відключень більше немає' : 'За графіком сьогодні відключень немає');
+  return '<p class="status-line">' + line + '</p>';
+}
+
 function renderSchedule(item) {
   const schedule = item.uzSchedule || currentSchedule(item.queue);
   const name = '<p class="provider-name"><b>Черга ' + esc(item.queue) + '</b>, ' + esc(providerLabel(item)) + '</p>';
@@ -427,7 +435,7 @@ function renderSchedule(item) {
   const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue) + '</p>').join('') + '</div>'
     + (ranges.some(([start]) => start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return '<section class="provider">' + name + renderStatus(slots)
+  return '<section class="provider">' + name + (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots))
     + '<div class="day" role="group" aria-label="Графік на сьогодні, ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
     + '<p class="checked">Графік на сьогодні, ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
 }
