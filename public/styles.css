@@ -180,3 +180,13 @@ dialog input,dialog textarea{width:100%;padding:11px 13px;border:1px solid var(-
 .code b{font-size:30px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .pay .small a+a{margin-left:18px}
 footer .text-button{padding:0;font-size:16px}
+.tariff h2{margin-top:36px;font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:26px;line-height:1.2}
+.tariff table{width:100%;border-collapse:collapse}
+.tariff thead th{vertical-align:bottom;padding:0 0 10px 12px;border-bottom:2px solid var(--ink);color:var(--soft);font-weight:500;text-align:left}
+.tariff thead td{border-bottom:2px solid var(--ink)}
+.tariff thead b{display:block;color:var(--ink);font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:28px;line-height:1.1}
+.tariff tbody th{padding:12px 0;border-bottom:1px solid var(--rule);font-weight:400;text-align:left}
+.tariff tbody td{width:25%;padding:12px 0 12px 12px;border-bottom:1px solid var(--rule);color:var(--soft);vertical-align:top}
+.tariff tbody td:last-child{color:var(--ink);font-weight:700}
+.tariff ol,.tariff ul{display:grid;gap:8px;margin-top:12px;padding-left:22px}
+@media (max-width:479px){.tariff table{font-size:15px}.tariff thead b{font-size:24px}}
