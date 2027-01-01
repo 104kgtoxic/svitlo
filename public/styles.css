@@ -130,7 +130,7 @@ button{cursor:pointer}
 .remind:hover{border-color:var(--ink);background:var(--band)}
 .remind-note{margin-top:14px;color:var(--soft);font-size:16px}
 .remind-note+.checked{margin-top:4px}
-@media (max-width:479px){.outage i{display:none}}
+@media (max-width:479px){.outage{gap:12px}.outage b{min-width:0}.outage span{white-space:nowrap}.outage .remind{padding:9px 11px;font-size:15px}.outage i{display:none}}
 .checked{margin-top:14px;color:var(--soft);font-size:16px}
 .no-schedule{max-width:56ch;margin-top:14px;color:var(--soft);font-size:19px}
 .address-warning{max-width:60ch;padding:26px 0 0}
