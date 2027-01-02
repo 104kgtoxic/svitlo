@@ -117,7 +117,7 @@ function dayBlock(data, queue, shift) {
 const ADDRESS = '<p class="go"><a class="primary-button as-link" href="/">Знайти графік за адресою</a></p>';
 const TOWN_LINKS = Object.entries(TOWNS).map(([path, [name]]) => '<a href="' + path + '">' + name + '</a>').join('');
 const QUEUE_LINKS = QUEUES.map((q) => '<a href="' + queuePath(q) + '">Черга ' + q + '</a>').join('');
-function page(request, path, title, description, body) {
+function page(request, path, title, description, body, status = 200) {
   const html = `<!doctype html>
 <html lang="uk" data-theme="light">
 <head>
@@ -154,20 +154,21 @@ ${body}
   </main>
 </body>
 </html>`;
-  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=120' };
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': status === 200 ? 'public, max-age=120' : 'no-store' };
   if (new URL(request.url).hostname !== new URL(SITE).hostname) headers['x-robots-tag'] = 'noindex';
-  return new Response(html, { headers });
+  return new Response(html, { status, headers });
 }
 async function searchPage(request, env, path) {
-  const today = dayLabel(kyivDay(0));
+  const today = dayLabel(kyivDay(0)), data = await load(env, 'schedules.json');
+  // Не плутаємо «не завантажилось» із «оператор не опублікував».
+  if (!data.checked_at) return page(request, path, 'Графік відключень світла | Світло у вашому домі', 'Графік відключень світла Хмельницькобленерго.', '<h1>Графік не завантажився</h1><p class="lead">Оновіть сторінку за хвилину.</p>' + ADDRESS, 503);
   if (path === REGION) {
-    const data = await load(env, 'schedules.json');
     return page(request, path, 'Графік відключень світла, Хмельницька область: усі черги на сьогодні й завтра', 'Години відключень світла для черг 1.1–6.2 Хмельницькобленерго на сьогодні, ' + today + ', і на завтра. Черга за вашою адресою.',
       '<h1>Графік відключень світла, Хмельницька область</h1><p class="lead">Години без світла для всіх 12 черг Хмельницькобленерго.</p>' + queueTable(data, QUEUES) + '<p class="small">' + checkedText(data) + '</p>' + ADDRESS);
   }
   const queue = path.match(/^\/cherha-([1-6])-([12])$/);
   if (queue) {
-    const q = queue[1] + '.' + queue[2], [data, book] = await Promise.all([load(env, 'schedules.json'), load(env, 'addresses.json')]);
+    const q = queue[1] + '.' + queue[2], book = await load(env, 'addresses.json');
     const now = hours(data, kyivDay(0), q);
     const places = Object.entries(book.places || {}).filter(([, streets]) => Object.values(streets).some((s) => Object.keys(s).some((k) => k.split('+').includes(q)))).map(([name]) => name).sort((a, b) => a.localeCompare(b, 'uk'));
     const links = Object.fromEntries(Object.entries(TOWNS).map(([p, [name]]) => [name, p]));
@@ -177,7 +178,7 @@ async function searchPage(request, env, path) {
       + "<script>if (matchMedia('(hover: hover) and (pointer: fine)').matches) document.getElementById('bot').href = 'tg://resolve?domain=svitlo_yh_bot&start=q" + queue[1] + '-' + queue[2] + "';</script>"
       + (places.length ? '<h2>Де є черга ' + q + '</h2><p>Шепетівський РЕМ: ' + places.map((name) => (links[name] ? '<a href="' + links[name] + '">' + esc(name) + '</a>' : esc(name))).join(', ') + '.</p>' : '') + ADDRESS);
   }
-  const [name, where] = TOWNS[path], [data, book] = await Promise.all([load(env, 'schedules.json'), load(env, 'addresses.json')]);
+  const [name, where] = TOWNS[path], book = await load(env, 'addresses.json');
   const streets = Object.entries(book.places?.[name] || {}).map(([street, groups]) => [street, [...new Set(Object.keys(groups).flatMap((k) => k.split('+')))].sort()]).sort((a, b) => a[0].replace(/^\S+\.\s*/, '').localeCompare(b[0].replace(/^\S+\.\s*/, ''), 'uk'));
   const queues = QUEUES.filter((q) => streets.some(([, list]) => list.includes(q)));
   return page(request, path, 'Графік відключень світла, ' + name + ': сьогодні й завтра, черги за вулицями', 'Коли вимкнуть світло у ' + where + ' сьогодні, ' + today + ', і завтра. Години для кожної черги та список вулиць із чергами.',
@@ -196,7 +197,7 @@ export default {
       const saved = await cache?.match(key);
       if (saved) return saved;
       const ready = await searchPage(request, env, url.pathname);
-      if (cache) ctx?.waitUntil(cache.put(key, ready.clone()));
+      if (cache && ready.ok) ctx?.waitUntil(cache.put(key, ready.clone()));
       return ready;
     }
     return env.ASSETS.fetch(request);
