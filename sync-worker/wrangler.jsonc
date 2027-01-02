@@ -4,6 +4,8 @@
   "compatibility_date": "2026-12-30",
   "placement": { "region": "aws:eu-central-1" },
   "observability": { "enabled": true },
-  "triggers": { "crons": ["*/15 * * * *", "7 * * * *"] },
+  "triggers": { "crons": ["* * * * *", "7 * * * *"] },
+  "vars": { "BOT_URL": "https://svitlo-sync.toxicz1993.workers.dev", "BOT_MAIN": "1" },
+  "d1_databases": [{ "binding": "DB", "database_name": "svitlo-bot-test", "database_id": "c137b06f-c96d-42a8-bcc3-c00f826f7cdf" }],
   "kv_namespaces": [{ "binding": "DATA", "id": "32f42cf0905e4eb7a50aa032df603ec4" }]
 }

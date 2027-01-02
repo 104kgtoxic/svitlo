@@ -3,6 +3,8 @@ const DATA_URL = 'data/addresses.json';
 const UZ_API = 'https://energy.uz.gov.ua/api/outages';
 const UZ_REGION_ID = 12;
 const SYNC_URL = 'https://svitlo-sync.toxicz1993.workers.dev';
+// Платний тариф показуємо лише на тестовому сайті, доки не підключено банк.
+const PAID_OPEN = location.hostname !== 'svitlo.yh-ua.com';
 const region = $('region');
 const settlement = $('settlement');
 const street = $('street');
@@ -214,6 +216,8 @@ async function findUzAssignments(streetMeta, houseValue) {
       supplier_name: 'АТ «Укрзалізниця»',
       supplier_slug: 'ukrzaliznytsia',
       queue: queue.number,
+      uzId: queue.id,
+      uzPlace: { region_id: UZ_REGION_ID, city: streetMeta.uzCity, street: streetMeta.uzStreet, house: houseValue },
       source: 'energy.uz.gov.ua',
       uzSchedule: [uzScheduleFor(queue, 0), uzScheduleFor(queue, 1)],
     }));
@@ -370,10 +374,13 @@ function reminderLink(start, end, queue, day) {
   const from = calendarStamp(day * 1440 + start * 30);
   const to = calendarStamp(day * 1440 + end * 30);
   const apple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+  // На iPhone лише Safari одразу пропонує додати подію. Chrome, Viber та інші зберігають файл, тому просимо їх відкрити його в Safari.
+  const agent = navigator.userAgent;
+  const notSafari = /CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|YaBrowser|DuckDuckGo/.test(agent) || (/iPhone|iPad|iPod/.test(agent) && !/Version\/[\d.]+.*Safari\//.test(agent) && !navigator.standalone);
   const href = apple
-    ? '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
+    ? (notSafari ? 'x-safari-' + location.origin : '') + '/api/reminder.ics?' + new URLSearchParams({ from, to, queue })
     : 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Вимкнуть світло', dates: from + '/' + to, details: 'Черга ' + queue + '. Графік може змінитися: https://svitlo.yh-ua.com' });
-  return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Нагадати про відключення о ' + slotLabel(start) + '">Нагадати</a>';
+  return '<a class="remind" href="' + esc(href) + '"' + (apple ? '' : ' target="_blank" rel="noopener"') + ' aria-label="Додати в календар відключення о ' + slotLabel(start) + '"><span class="wide">Додати в календар</span><span class="narrow">У календар</span></a>';
 }
 
 function renderStatus(slots) {
@@ -411,6 +418,35 @@ function renderTomorrowStatus(ranges) {
   return '<p class="status-line">' + (ranges.length ? 'Графік на завтра' : 'За графіком завтра відключень немає') + '</p>';
 }
 
+// Код черги для бота: q3-1 (обленерго) або u2107 (Укрзалізниця).
+function botCode(item) {
+  if (item.uzSchedule) return Number.isInteger(item.uzId) ? 'u' + item.uzId : '';
+  const queue = String(item.queue).match(/^([1-6])\.([12])$/);
+  return queue ? 'q' + queue[1] + '-' + queue[2] : '';
+}
+
+// Бот отримує черги всіх збережених адрес, щоб людина вибрала потрібну. Самі адреси не передаємо.
+function notifyLink() {
+  const codes = [...new Set([...shownAssignments.map(botCode), ...addresses.list.flatMap((item) => item.codes || [])].filter(Boolean))];
+  while (codes.join('_').length > 64) codes.pop();
+  if (!codes.length) return '';
+  const start = codes.join('_');
+  // На комп'ютері відкриваємо програму Telegram напряму: t.me у частини мереж недоступний.
+  const desktop = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const app = 'tg://resolve?domain=svitlo_yh_bot&start=' + start;
+  return '<p class="notify"><a class="remind" href="' + (desktop ? esc(app) + '"' : 'https://t.me/svitlo_yh_bot?start=' + start + '" target="_blank" rel="noopener"') + '>Сповіщати в Telegram</a>'
+    + '<span>Бот покаже години відключень на сьогодні й нагадає про них.'
+    + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>'
+    + (!PAID_OPEN ? '' : '<p class="auto">Щоб не перезапускати бота щодня, <a href="/pay">увімкніть нагадування на місяць</a>. <a href="/tariff">Ознайомтесь з тарифом</a>.</p>');
+}
+
+// Бот має знати графік черги Укрзалізниці, тому перед переходом програма один раз його читає.
+$('result-body').addEventListener('click', (event) => {
+  if (!event.target.closest('.notify a')) return;
+  const places = [...shownAssignments.map((item) => item.uzPlace), ...addresses.list.map((item) => item.uzPlace)].filter(Boolean).map((place) => new URLSearchParams({ ...place, bot: 1 }).toString());
+  new Set(places).forEach((query) => { fetch(SYNC_URL + '/uz/search?' + query, { keepalive: true }).catch(() => {}); });
+});
+
 function renderSchedule(item) {
   const day = shownDay;
   const dayName = day ? 'завтра' : 'сьогодні';
@@ -422,7 +458,7 @@ function renderSchedule(item) {
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував.'
-      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p></section>';
+      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + '</section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
@@ -437,11 +473,11 @@ function renderSchedule(item) {
     + (hasMaybe ? '<li><i class="key possible"></i>Можливе відключення</li>' : '')
     + (day ? '' : '<li><i class="key now"></i>Поточна година</li>') + '</ul>';
   const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue, day) + '</p>').join('') + '</div>'
-    + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Нагадування збережеться у вашому календарі. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
+    + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Календар нагадає про відключення. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
   return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
     + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
-    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p></section>';
+    + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p>' + '</section>';
 }
 
 function providerLabel(item) {
@@ -500,40 +536,93 @@ function renderResult(assignments, addressLabel) {
   $('result-address').textContent = addressLabel;
   document.body.classList.add('has-result');
   $('result-body').innerHTML = assignments.length
-    ? assignments.map(renderSchedule).join('')
+    ? assignments.map(renderSchedule).join('') + notifyLink()
     : '<div class="address-warning"><strong>Не знайшли чергу для цього номера</strong><span>Оператор не вказав її у своїх списках. Перевірте номер будинку або зателефонуйте в обленерго.</span></div>';
 }
 
-// Адреса зберігається лише в цьому браузері.
-const savedAddress = {
-  get() { try { return JSON.parse(localStorage.getItem('svitlo-address')); } catch { return null; } },
-  set(value) { try { localStorage.setItem('svitlo-address', JSON.stringify(value)); } catch {} },
-};
+// Адреси зберігаються лише в цьому браузері.
+const MAX_ADDRESSES = 6;
+const sameAddress = (a, b) => a.settlement === b.settlement && a.street === b.street && a.house === b.house;
+const addresses = (() => {
+  const read = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+  const valid = (item) => item && item.settlement && item.street && item.house;
+  const stored = read('svitlo-addresses');
+  const list = (Array.isArray(stored?.list) ? stored.list : [read('svitlo-address')]).filter(valid).slice(0, MAX_ADDRESSES);
+  return { list, current: Math.max(0, Math.min(Number(stored?.current) || 0, list.length - 1)) };
+})();
+let addingAddress = false;
+let unsavedResult = false;
 let showTicket = 0;
+
+function storeAddresses() {
+  try {
+    localStorage.setItem('svitlo-addresses', JSON.stringify(addresses));
+    localStorage.removeItem('svitlo-address');
+  } catch {}
+}
+
+function saveAddress(entry) {
+  const known = addresses.list.findIndex((item) => sameAddress(item, entry));
+  if (known >= 0) {
+    addresses.list[known] = entry;
+    // Таку адресу вже збережено: друга копія не потрібна.
+    if (!addingAddress && known !== addresses.current) addresses.list.splice(addresses.current, 1);
+  } else if (addingAddress) addresses.list.push(entry);
+  else addresses.list[addresses.current] = entry;
+  addresses.current = addresses.list.findIndex((item) => sameAddress(item, entry));
+  addingAddress = false;
+  storeAddresses();
+}
+
+function renderAddresses() {
+  const { list, current } = addresses;
+  const oneTown = list.every((item) => item.settlement === list[0].settlement);
+  $('address-tabs').hidden = list.length < 2;
+  $('address-tabs').innerHTML = list.map((item, index) => '<button type="button" data-address="' + index + '" aria-pressed="' + (index === current && !unsavedResult) + '">'
+    + esc((oneTown ? '' : item.settlement + ', ') + item.street.replace(/^вул\.\s*/, '') + ', ' + item.house) + '</button>').join('');
+  $('address-tabs').querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  $('add-address').hidden = !list.length || list.length >= MAX_ADDRESSES || unsavedResult;
+  $('remove-address').hidden = list.length < 2 || unsavedResult;
+  $('back').hidden = !list.length;
+}
+
+function openAddress(index) {
+  addresses.current = index;
+  addingAddress = unsavedResult = false;
+  showTicket += 1;
+  storeAddresses();
+  showLoading(addresses.list[index]);
+  if (snapshot) restoreAddress(addresses.list[index]);
+}
 
 function showLoading(saved) {
   $('result-address').textContent = `${saved.settlement}, ${saved.street}, ${saved.house}`;
   $('share').hidden = $('day-tabs').hidden = true;
+  renderAddresses();
   $('result-body').innerHTML = '<p class="no-schedule">Завантажуємо графік…</p>';
   document.body.classList.add('has-result');
   result.hidden = false;
 }
 
-function showForm() {
+function showForm(message = '') {
   showTicket += 1;
+  renderAddresses();
+  $('form-error').textContent = message;
+  $('form-error').hidden = !message;
   document.body.classList.remove('has-result');
   result.hidden = true;
 }
 
 async function restoreAddress(saved) {
   const ticket = showTicket;
+  const failed = 'Не вдалося відкрити адресу ' + saved.street + ', ' + saved.house + '. Введіть її ще раз.';
   const city = snapshot.settlements.find((item) => item.label === saved.settlement);
-  if (!city) return showForm();
+  if (!city) return showForm(failed);
   settlement.value = city.label;
   await selectSettlement(city);
   if (ticket !== showTicket) return;
   const streetItem = liveStreets.find((item) => item.label === saved.street);
-  if (!streetItem) return showForm();
+  if (!streetItem) return showForm(failed);
   street.value = streetItem.label;
   await selectStreet(streetItem);
   if (ticket !== showTicket) return;
@@ -554,8 +643,10 @@ async function showSelectedAddress(houseValue) {
   });
   if (ticket !== showTicket) return;
   shownDay = 0;
+  unsavedResult = !assignments.length;
+  if (assignments.length) saveAddress({ settlement: selectedSettlement.label, street: selectedStreetLabel, house: houseValue, codes: assignments.map(botCode).filter(Boolean), uzPlace: assignments.find((item) => item.uzPlace)?.uzPlace });
+  renderAddresses();
   renderResult(assignments, addressLabel);
-  if (assignments.length) savedAddress.set({ settlement: selectedSettlement.label, street: selectedStreetLabel, house: houseValue });
   result.hidden = false;
   window.scrollTo({ top: 0 });
 }
@@ -590,10 +681,16 @@ setupCombobox(region, $('region-options'), async (query) => regions.filter((item
   result.hidden = true;
 });
 
+// Якщо людина швидко вибрала інше, відповідь на попередній вибір ігноруємо.
+let pickTurn = 0;
+
 async function selectSettlement(item) {
+  const turn = ++pickTurn;
   selectedSettlement = item;
   liveStreets = (snapshot?.streets || []).filter((streetItem) => streetItem.settlement === item.value);
-  uzStreetCatalog = await loadUzStreetsForSettlement(item);
+  const catalog = await loadUzStreetsForSettlement(item);
+  if (turn !== pickTurn) return;
+  uzStreetCatalog = catalog;
   const byName = new Map(liveStreets.map((streetItem) => [normalizedStreetLabel(streetItem.label), streetItem]));
   uzStreetCatalog.forEach((uzItem) => {
     const existing = byName.get(normalizedStreetLabel(uzItem.label));
@@ -608,11 +705,13 @@ async function selectSettlement(item) {
 setupCombobox(settlement, $('settlement-options'), async () => snapshot?.settlements || [], selectSettlement);
 
 async function selectStreet(item) {
+  const turn = ++pickTurn;
   selectedStreet = item.value;
   selectedStreetLabel = item.label;
   selectedStreetMeta = item.uz ? item : uzStreetCatalog.find((uzItem) => normalizedStreetLabel(uzItem.label) === normalizedStreetLabel(item.label)) || null;
   liveHouses = (snapshot?.houses?.[selectedStreet] || []).map((value) => ({ value, label: value }));
   const uzHouses = await loadUzHouses(selectedStreetMeta);
+  if (turn !== pickTurn) return;
   const knownHouses = new Set(liveHouses.map((houseItem) => houseItem.value));
   uzHouses.forEach((houseItem) => { if (!knownHouses.has(houseItem.value)) liveHouses.push(houseItem); });
   resetInput(house, $('house-options'), 'Номер', false);
@@ -631,7 +730,37 @@ $('address-form').addEventListener('submit', (event) => {
   showSelectedAddress(house.value);
 });
 
-$('change-address').addEventListener('click', () => { showForm(); window.scrollTo({ top: 0 }); street.focus(); });
+$('change-address').addEventListener('click', () => { if (!unsavedResult) addingAddress = false; showForm(); window.scrollTo({ top: 0 }); street.focus(); });
+
+$('add-address').addEventListener('click', () => {
+  addingAddress = true;
+  showForm();
+  if (selectedSettlement) {
+    pickTurn += 1;
+    selectedStreet = selectedStreetMeta = null;
+    resetInput(street, $('street-options'), 'Назва вулиці', false);
+    resetInput(house, $('house-options'), 'Після вулиці', true);
+  }
+  window.scrollTo({ top: 0 });
+  (street.disabled ? settlement : street).focus();
+});
+
+$('remove-address').addEventListener('click', () => {
+  addresses.list.splice(addresses.current, 1);
+  openAddress(Math.min(addresses.current, addresses.list.length - 1));
+  $('change-address').focus();
+});
+
+$('back').addEventListener('click', () => { openAddress(addresses.current); window.scrollTo({ top: 0 }); });
+
+$('address-tabs').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-address]');
+  if (!button) return;
+  const index = Number(button.dataset.address);
+  if (index === addresses.current && !unsavedResult) return;
+  openAddress(index);
+  $('address-tabs').querySelector('[aria-pressed="true"]').focus();
+});
 
 // Кожне рекламне місце з banners.json показує до двох оголошень по черзі.
 async function renderBanners() {
@@ -664,30 +793,35 @@ async function renderBanners() {
   root.querySelectorAll('.bn-slot').forEach(startCarousel);
   root.querySelectorAll('[data-open-ad-contact]').forEach((button) => button.addEventListener('click', () => $('ad-contact-dialog')?.showModal()));
 }
-const adDialog = $('ad-contact-dialog');
-$('ad-contact-close')?.addEventListener('click', () => adDialog?.close());
-$('ad-contact-form')?.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const note = $('ad-contact-note');
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type="submit"]');
-  const data = Object.fromEntries(new FormData(form).entries());
-  submit.disabled = true;
-  note.textContent = 'Надсилаємо заявку…';
-  note.hidden = false;
-  fetch('/api/ad-contact', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(data),
-  }).then(async (response) => {
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');
-    note.textContent = 'Дякуємо! Заявку надіслано. Ми зв’яжемося з вами.';
-    form.reset();
-  }).catch(() => {
-    note.textContent = 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.';
-  }).finally(() => { submit.disabled = false; });
-});
+// Заявка на рекламу й питання до нас надходять власнику сайту.
+function contactForm(id, topic, texts) {
+  const dialog = $(id + '-dialog'), form = $(id + '-form'), note = $(id + '-note');
+  if (!form) return;
+  $(id + '-close').addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    note.textContent = 'Надсилаємо…';
+    note.hidden = false;
+    fetch('/api/ad-contact', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...Object.fromEntries(new FormData(form).entries()), topic }),
+    }).then(async (response) => {
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || 'send_failed');
+      note.textContent = texts.sent;
+      form.reset();
+    }).catch((error) => {
+      note.textContent = error.message === 'telegram_not_configured' ? 'Це тестовий сайт, повідомлення з нього не надсилаються.' : texts.failed;
+    }).finally(() => { submit.disabled = false; });
+  });
+}
+contactForm('ad-contact', 'ad', { sent: 'Дякуємо! Заявку надіслано. Ми зв’яжемося з вами.', failed: 'Не вдалося надіслати заявку. Спробуйте ще раз або зателефонуйте нам.' });
+contactForm('help', 'help', { sent: 'Дякуємо! Питання надіслано. Ми вам відповімо.', failed: 'Не вдалося надіслати. Спробуйте ще раз за хвилину.' });
+$('help-open')?.addEventListener('click', () => $('help-dialog').showModal());
+if (location.hash === '#help') $('help-dialog')?.showModal();
 // Змінює рекламу раз на 7 секунд, доки людина не торкнеться банера. Гортається й пальцем.
 function startCarousel(slot) {
   const track = slot.querySelector('.bn-track');
@@ -715,18 +849,13 @@ function startCarousel(slot) {
 }
 renderBanners().catch((error) => console.warn('Banner config unavailable', error));
 
-const saved = savedAddress.get();
-if (saved?.settlement && saved.street && saved.house) showLoading(saved);
+if (addresses.list.length) showLoading(addresses.list[addresses.current]);
 
 loadSnapshot().then(() => {
   region.value = regions[0].label;
   resetInput(settlement, $('settlement-options'), 'Місто чи село', false);
-  if (saved?.house && showTicket === 0) return restoreAddress(saved);
-}).catch(() => {
-  showForm();
-  $('form-error').textContent = 'Дані тимчасово недоступні. Спробуйте оновити сторінку.';
-  $('form-error').hidden = false;
-});
+  if (!result.hidden && addresses.list.length) return restoreAddress(addresses.list[addresses.current]);
+}).catch(() => showForm('Дані тимчасово недоступні. Спробуйте оновити сторінку.'));
 
 // Keep an already-open page current without a full reload.
 setInterval(refreshLiveData, 5 * 60 * 1000);

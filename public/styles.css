@@ -70,8 +70,21 @@ button{cursor:pointer}
 .result-card{padding:20px 0 48px}
 .place{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;padding-bottom:18px;border-bottom:2px solid var(--ink)}
 .place h2{font-size:clamp(21px,3vw,27px);font-weight:700;letter-spacing:-.01em;line-height:1.2}
+.place-actions{display:flex;flex-wrap:wrap;gap:0 18px}
+.address-tabs{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.address-tabs[hidden]{display:none}
+.address-tabs button{min-height:44px;padding:0 16px;border:1px solid var(--rule);border-radius:4px;background:none;color:var(--ink);font-size:17px}
+.address-tabs button:hover{border-color:var(--ink)}
+.address-tabs [aria-pressed="true"]{border-color:var(--off);background:var(--off);color:var(--off-ink);font-weight:700}
+.back{margin-bottom:14px}
+.notify{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:20px;color:var(--soft)}
+.notify .remind{margin:0}
+.notify span a{color:inherit}
+.notify span{flex:1 1 260px;max-width:64ch}
 .text-button{padding:8px 0;border:0;background:none;color:var(--soft);font-size:17px;text-decoration:underline;text-underline-offset:4px}
 .text-button:hover{color:var(--ink)}
+@media (max-width:479px){.address-tabs{flex-wrap:nowrap;gap:8px;margin:0 -20px 18px;padding:0 20px;overflow-x:auto;scrollbar-width:none}.address-tabs button{flex:none;padding:0 13px;font-size:16px}.place-actions{gap:0 14px}.place-actions .text-button{font-size:16px}}
+@media (max-width:379px){.place-actions{gap:0 10px}.place-actions .text-button{font-size:15px}}
 .provider{padding:26px 0 0}
 .provider+.provider{margin-top:44px;border-top:2px solid var(--ink)}
 .provider-name{color:var(--soft);font-size:17px}
@@ -114,10 +127,12 @@ button{cursor:pointer}
 .outage{min-height:62px}
 .outage i{font-style:normal}
 .remind{margin-left:auto;padding:9px 16px;border:1px solid var(--field);border-radius:4px;font-size:16px;font-weight:500;line-height:1.4;text-decoration:none;white-space:nowrap}
+.remind .narrow{display:none}
+@media (max-width:479px){.remind .wide{display:none}.remind .narrow{display:inline}}
 .remind:hover{border-color:var(--ink);background:var(--band)}
 .remind-note{margin-top:14px;color:var(--soft);font-size:16px}
 .remind-note+.checked{margin-top:4px}
-@media (max-width:479px){.outage i{display:none}}
+@media (max-width:479px){.outage{gap:12px}.outage b{min-width:0}.outage span{white-space:nowrap}.outage .remind{padding:9px 11px;font-size:15px}.outage i{display:none}}
 .checked{margin-top:14px;color:var(--soft);font-size:16px}
 .no-schedule{max-width:56ch;margin-top:14px;color:var(--soft);font-size:19px}
 .address-warning{max-width:60ch;padding:26px 0 0}
@@ -135,3 +150,50 @@ dialog label{display:grid;gap:5px;font-size:16px}
 dialog input,dialog textarea{width:100%;padding:11px 13px;border:1px solid var(--field);border-radius:4px;background:var(--page);font-size:18px}
 .close-button{position:absolute;right:14px;top:14px;width:44px;height:44px;border:0;background:none;font-size:30px;line-height:1}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+/* Оплата місяця */
+.notify+.auto{margin-top:12px;color:var(--soft)}
+.pay{max-width:620px;padding:36px 0 64px}
+.pay h1{font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:clamp(36px,6vw,54px);font-weight:700;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+.pay .lead{margin:14px 0 22px;color:var(--soft);font-size:18px;text-wrap:pretty}
+.pay .lead b{color:var(--ink)}
+.pay .price{font-size:18px}
+.pay .price b{margin-right:4px;font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:30px}
+.pay fieldset{margin:26px 0 20px;padding:0;border:0}
+.pay legend{margin-bottom:10px;padding:0;font-size:17px;font-weight:700}
+.way{display:flex;gap:14px;padding:14px 16px;border:1px solid var(--rule);border-top-width:0;cursor:pointer}
+.way:first-of-type{border-top-width:1px;border-radius:6px 6px 0 0}
+.way:last-of-type{border-radius:0 0 6px 6px}
+.way:has(:checked){background:var(--band)}
+.way input{flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--off)}
+.way span{color:var(--soft)}
+.way b{display:block;color:var(--ink);font-size:18px}
+.contact{display:grid;gap:6px}
+.contact input{width:100%;min-height:52px;padding:0 14px;border:1px solid var(--field);border-radius:4px;background:var(--page);font-size:19px}
+.pay .primary-button{width:100%;margin-top:20px}
+.pay .as-link{display:grid;place-items:center;text-decoration:none}
+.pay .small{margin-top:14px;color:var(--soft)}
+.pay .small .text-button{margin-left:18px;padding:0;font-size:16px}
+.test-note{margin-bottom:22px;padding:10px 14px;border-left:4px solid var(--now);background:var(--band);font-weight:500}
+.code-title{margin-top:30px;color:var(--soft)}
+.code{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px}
+.code b{font-size:30px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.pay .small a+a{margin-left:18px}
+footer .text-button{padding:0;font-size:16px}
+.tariff h2{margin-top:36px;font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:26px;line-height:1.2}
+.tariff table{width:100%;border-collapse:collapse}
+.tariff thead th{vertical-align:bottom;padding:0 0 10px 12px;border-bottom:2px solid var(--ink);color:var(--soft);font-weight:500;text-align:left}
+.tariff thead td{border-bottom:2px solid var(--ink)}
+.tariff thead b{display:block;color:var(--ink);font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:28px;line-height:1.1}
+.tariff tbody th{padding:12px 0;border-bottom:1px solid var(--rule);font-weight:400;text-align:left}
+.tariff tbody td{width:25%;padding:12px 0 12px 12px;border-bottom:1px solid var(--rule);color:var(--soft);vertical-align:top}
+.tariff tbody td:last-child{color:var(--ink);font-weight:700}
+.tariff ol,.tariff ul{display:grid;gap:8px;margin-top:12px;padding-left:22px}
+@media (max-width:479px){.tariff table{font-size:15px}.tariff thead b{font-size:24px}}
+.plan{align-items:center}.plan input{margin:0}.plan>span{flex:1}.plan .sum{font-family:"Fira Sans Condensed","Fira Sans",sans-serif;font-size:22px;white-space:nowrap}
+.auto-pay{display:flex;gap:14px;padding:0 16px;cursor:pointer}
+.auto-pay input{flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--off)}
+.auto-pay>span{color:var(--soft)}.auto-pay b{display:block;color:var(--ink);font-size:18px}
+.tariff thead th b{margin:2px 0}
+.tariff .prices{margin-top:12px}.tariff .prices thead th:first-child{padding-left:0}.tariff .prices td{width:33%}
+.tariff small{display:block;color:var(--soft);font-size:14px;font-weight:400}

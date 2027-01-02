@@ -26,8 +26,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=d15">
-  <link rel="stylesheet" href="banner-styles.css?v=d15">
+  <link rel="stylesheet" href="styles.css?v=d26">
+  <link rel="stylesheet" href="banner-styles.css?v=d26">
 </head>
 <body>
   <main class="shell">
@@ -37,6 +37,7 @@
     </header>
 
     <section class="finder" id="top">
+      <button class="text-button back" id="back" type="button" hidden>Назад до графіка</button>
       <h1>Переглянути вимкнення</h1>
       <p>Введіть адресу, і ми покажемо чергу та години відключень на сьогодні.</p>
       <form id="address-form" novalidate>
@@ -70,7 +71,8 @@
     </section>
 
     <section class="result-card" id="result" aria-live="polite" hidden>
-      <div class="place"><h2 id="result-address"></h2><button class="text-button" id="change-address" type="button">Змінити адресу</button><button class="text-button" id="share" type="button">Поділитися</button></div>
+      <div class="address-tabs" id="address-tabs" role="group" aria-label="Мої адреси" hidden></div>
+      <div class="place"><h2 id="result-address"></h2><div class="place-actions"><button class="text-button" id="change-address" type="button" aria-label="Змінити адресу">Змінити</button><button class="text-button" id="add-address" type="button" aria-label="Додати ще адресу">Додати ще</button><button class="text-button" id="remove-address" type="button" aria-label="Прибрати адресу" hidden>Прибрати</button><button class="text-button" id="share" type="button">Поділитися</button></div></div>
       <p class="share-note" id="share-note" role="status" hidden></p>
       <div class="day-tabs" id="day-tabs" role="group" aria-label="День"></div>
       <div id="result-body"></div>
@@ -91,12 +93,26 @@
       </form>
     </dialog>
 
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <form id="help-form">
+        <button class="close-button" type="button" id="help-close" aria-label="Закрити">×</button>
+        <h2 id="help-title">Допомога</h2>
+        <p>Напишіть, що не працює або що незрозуміло. Відповімо на контакт, який ви вкажете.</p>
+        <label>Ваше ім’я<input name="name" required autocomplete="name"></label>
+        <label>Телефон, email або Telegram<input name="contact" required></label>
+        <label>Ваше питання<textarea name="message" rows="4" required placeholder="Наприклад: не можу знайти свою адресу"></textarea></label>
+        <button class="primary-button" type="submit">Надіслати</button>
+        <p class="form-error" id="help-note" role="status" hidden></p>
+      </form>
+    </dialog>
+
     <footer>
       <span>Інформаційний сервіс. Не є оператором електромережі.</span>
       <span>Дані можуть змінюватися протягом дня.</span>
+      <button class="text-button" type="button" id="help-open">Допомога</button>
     </footer>
   </main>
 
-  <script src="app-static.js?v=d15"></script>
+  <script src="app-static.js?v=d26"></script>
 </body>
 </html>

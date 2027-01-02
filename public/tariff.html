@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="uk" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Тариф | Світло у вашому домі</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#1c2f74">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=d25">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('svitlo-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}</script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar"><a class="brand" href="/">Світло <span>у вашому домі</span></a></header>
+    <section class="pay tariff">
+      <h1>Тариф</h1>
+      <p class="lead">Сайт безкоштовний. Бот у Telegram теж працює безкоштовно, але щодня його треба перезапускати. Із тарифом на місяць все автоматизовано.</p>
+      <table>
+        <thead><tr><td></td><th scope="col">Безкоштовно</th><th scope="col">З оплатою</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Години відключень на сьогодні</th><td>Так</td><td>Так</td></tr>
+          <tr><th scope="row">Повідомлення, якщо графік змінився</th><td>Так</td><td>Так</td></tr>
+          <tr><th scope="row">Нагадування до відключення, за 15 хвилин – 2 години</th><td>Так</td><td>Так</td></tr>
+          <tr><th scope="row">Свої години для повідомлень</th><td>Так</td><td>Так</td></tr>
+          <tr><th scope="row">Робота без щоденного перезапуску</th><td>Ні</td><td>Так</td></tr>
+          <tr><th scope="row">Робота без щотижневого заходу на сайт</th><td>Ні</td><td>Так</td></tr>
+          <tr><th scope="row">Два нагадування перед відключенням, наприклад за 2 години й за 15 хвилин</th><td>Ні</td><td>Так</td></tr>
+          <tr><th scope="row">Мої справи: нагадати зарядити павербанк, увімкнути пральну машину чи щось своє</th><td>Ні</td><td>Так, до 10</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Скільки коштує</h2>
+      <table class="prices">
+        <thead><tr><th scope="col">Період</th><th scope="col">За місяць</th><th scope="col">Разом</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1 місяць</th><td>35 грн</td><td>35 грн</td></tr>
+          <tr><th scope="row">3 місяці</th><td>32 грн<small>економія 9 грн</small></td><td>96 грн</td></tr>
+          <tr><th scope="row">6 місяців</th><td>29 грн<small>економія 36 грн</small></td><td>174 грн</td></tr>
+          <tr><th scope="row">12 місяців</th><td>26 грн<small>економія 108 грн</small></td><td>312 грн</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Як проходить оплата</h2>
+      <ol>
+        <li>Ви платите на сайті карткою. Можна один раз або з автоматичним поновленням, яке вимикається будь-коли в боті.</li>
+        <li>Після оплати натискаєте «Активувати в Telegram». Номером ділитися не треба, усе вмикається одразу.</li>
+        <li>Якщо ви закрили сторінку, відкрийте бота @svitlo_yh_bot і натисніть «Активувати за номером або кодом». Якщо під час оплати ви вказали телефон, натисніть «Поділитися номером». Якщо пошту або нічого, надішліть боту свій код.</li>
+        <li>Строк рахується від дати оплати. Якщо оплатити ще раз раніше, новий строк додасться до того, що лишився.</li>
+      </ol>
+
+      <h2>Що варто знати</h2>
+      <ul>
+        <li>Бот надсилає офіційні графіки операторів. Якщо оператор не опублікував графік або вимкнув світло поза ним, бот про це не дізнається.</li>
+        <li>Один код працює в одному Telegram.</li>
+        <li>Телефон або пошту вказувати не обов’язково.</li>
+      </ul>
+
+      <a class="primary-button as-link" href="/pay">Увімкнути</a>
+      <p class="small"><a href="/">До графіка</a> <a href="/#help">Допомога</a></p>
+    </section>
+  </main>
+</body>
+</html>
