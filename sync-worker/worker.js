@@ -392,15 +392,29 @@ async function saveUz(env, place, data, stamp) {
     await env.DB.prepare('INSERT INTO uz (id, number, place, week, checked) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET number = ?2, place = ?3, week = ?4, checked = ?5').bind('u' + q.id, String(q.number), place, JSON.stringify(q.schedule), stamp).run();
   }
 }
-async function syncUz(env, nowMs) {
-  const { results } = await env.DB.prepare("SELECT id, place FROM uz WHERE id IN (SELECT queue FROM subs WHERE queue LIKE 'u%') ORDER BY checked LIMIT 10").all();
-  await Promise.all(results.map(async ({ id, place }) => {
-    try {
-      const r = await fetch(UZ + 'search?' + place, { headers: UA, signal: AbortSignal.timeout(15000) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      await saveUz(env, place, await r.json(), nowMs);
-    } catch (e) { console.error('uz', id, e.message); } // лишається попередній графік
-  }));
+// Сервер Укрзалізниці часто не відповідає з першого разу (HTTP 525), тому пробуємо кілька разів.
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const askUz = (path, init = {}) => fetch(UZ + path, { headers: UA, signal: AbortSignal.timeout(15000), ...init });
+const UZ_TRIES = 8, UZ_REQUESTS = 24; // за один запуск; разом із рештою запитів має бути менше за 50
+async function syncUz(env, nowMs, wait = 2000) {
+  let { results: left } = await env.DB.prepare("SELECT id, place FROM uz WHERE id IN (SELECT queue FROM subs WHERE queue LIKE 'u%') ORDER BY checked LIMIT 10").all();
+  let used = 0;
+  for (let round = 1; left.length && round <= UZ_TRIES && used < UZ_REQUESTS; round += 1) {
+    if (round > 1) await pause(wait);
+    const failed = [];
+    await Promise.all(left.map(async (row) => {
+      if (used >= UZ_REQUESTS) return void failed.push(row);
+      used += 1;
+      try {
+        const r = await askUz('search?' + row.place);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        await saveUz(env, row.place, await r.json(), nowMs);
+      } catch (e) { failed.push({ ...row, error: e.message }); }
+    }));
+    left = failed;
+  }
+  for (const row of left) console.error('uz', row.id, row.error); // лишається попередній графік
+  return used;
 }
 
 // Сьогоднішні графіки всіх черг: { назва, slots }; slots = null, якщо оператор графіка ще не опублікував.
@@ -484,11 +498,11 @@ async function plan(env, nowMs) {
   for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
 }
 
-async function sendOutbox(env, nowMs) {
-  const { results } = await env.DB.prepare('SELECT id, chat, until, kind, text FROM outbox ORDER BY kind, id LIMIT ?').bind(SEND_LIMIT).all();
+async function sendOutbox(env, nowMs, limit = SEND_LIMIT) {
+  const { results } = await env.DB.prepare('SELECT id, chat, until, kind, text FROM outbox ORDER BY kind, id LIMIT ?').bind(limit).all();
   const rows = []; // прибирання чату коштує ще один запит; нагадування йдуть першими
   let cost = 0;
-  for (const row of results) { cost += row.kind > 1 ? 2 : 1; if (cost <= SEND_LIMIT) rows.push(row); }
+  for (const row of results) { cost += row.kind > 1 ? 2 : 1; if (cost <= limit) rows.push(row); }
   const statements = [];
   for (let i = 0; i < rows.length; i += 5) {
     await Promise.all(rows.slice(i, i + 5).map(async (row) => {
@@ -815,9 +829,12 @@ async function botUpdate(env, update, nowMs = Date.now()) {
       return void (await say('Готово. Сюди приходитимуть повідомлення, якщо графіки перестануть оновлюватися.'));
     }
   }
-  const board = await todayBoard(env, nowMs), head = 'Сьогодні, ' + dayName(kyivDate(nowMs)) + '\n\n';
+  let board = await todayBoard(env, nowMs);
+  const head = 'Сьогодні, ' + dayName(kyivDate(nowMs)) + '\n\n';
   // Посилання із сайту: q3-1, u2107 або кілька черг через «_».
   const codes = command === '/start' ? [...new Set(payload.split('_').map((x) => (x[0] === 'q' ? x.slice(1).replace('-', '.') : x)))] : [];
+  // Сайт саме зараз може реєструвати чергу Укрзалізниці, тож трохи чекаємо.
+  for (let i = 0; i < 4 && codes.some((q) => /^u\d+$/.test(q) && !board[q]); i += 1) { await pause(env.PAUSE ?? 2000); board = await todayBoard(env, nowMs); }
   const offered = codes.filter((q) => board[q]);
   if (!offered.length && codes.some((q) => /^u\d+$/.test(q))) return void (await say('Не вдалося відкрити графік цієї черги. Поверніться на сайт і натисніть «Сповіщати в Telegram» ще раз.', [toSite()]));
   if (offered.length === 1) {
@@ -845,9 +862,9 @@ export default {
     if (fresh) await sync(env);
     if (!botReady(env) || !(await ownsBot(env))) return;
     await setupBot(env);
-    if (fresh) await syncUz(env, now);
+    const used = fresh ? await syncUz(env, now) : 0;
     if (fresh || minute % 5 === 0) await plan(env, now);
-    await sendOutbox(env, now);
+    await sendOutbox(env, now, Math.min(SEND_LIMIT, 38 - used));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -876,7 +893,12 @@ export default {
       const q = new URLSearchParams();
       for (const k of ['region_id', 'city', 'street', 'house']) if (url.searchParams.has(k)) q.set(k, url.searchParams.get(k).slice(0, 120));
       try {
-        const r = await fetch(UZ + uz[1] + '?' + q, { headers: UA, signal: AbortSignal.timeout(15000), cf: { cacheTtl: 300, cacheEverything: true } });
+        let r;
+        for (let round = 1; round <= 6; round += 1) {
+          if (round > 1) await pause(700);
+          r = await askUz(uz[1] + '?' + q, { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 300, '300-599': -1 } } }).catch((e) => { if (round === 6) throw e; return null; });
+          if (r && r.status < 500) break;
+        }
         // Сайт просить запам'ятати чергу перед переходом у бот.
         if (r.ok && uz[1] === 'search' && url.searchParams.has('bot') && env.DB) { await saveUz(env, q.toString(), await r.json(), Date.now()); return json({ ok: true }, 200, 0); }
         return r.ok ? json(await r.text(), 200, 300) : json({ error: 'uz_http_' + r.status }, 502, 0);
