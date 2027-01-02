@@ -3,6 +3,8 @@ const DATA_URL = 'data/addresses.json';
 const UZ_API = 'https://energy.uz.gov.ua/api/outages';
 const UZ_REGION_ID = 12;
 const SYNC_URL = 'https://svitlo-sync.toxicz1993.workers.dev';
+// Платний тариф показуємо лише на тестовому сайті, доки не підключено банк.
+const PAID_OPEN = location.hostname !== 'svitlo.yh-ua.com';
 const region = $('region');
 const settlement = $('settlement');
 const street = $('street');
@@ -435,7 +437,7 @@ function notifyLink() {
   return '<p class="notify"><a class="remind" href="' + (desktop ? esc(app) + '"' : 'https://t.me/svitlo_yh_bot?start=' + start + '" target="_blank" rel="noopener"') + '>Сповіщати в Telegram</a>'
     + '<span>Бот покаже години відключень на сьогодні й нагадає про них.'
     + (desktop ? ' Якщо програми Telegram немає, <a href="https://web.telegram.org/k/#?tgaddr=' + encodeURIComponent(app) + '" target="_blank" rel="noopener">відкрийте його у браузері</a>.' : '') + '</span></p>'
-    + '<p class="auto">Щоб не перезапускати бота щодня, <a href="/pay">увімкніть нагадування на місяць</a>. <a href="/tariff">Ознайомтесь з тарифом</a>.</p>';
+    + (!PAID_OPEN ? '' : '<p class="auto">Щоб не перезапускати бота щодня, <a href="/pay">увімкніть нагадування на місяць</a>. <a href="/tariff">Ознайомтесь з тарифом</a>.</p>');
 }
 
 // Бот має знати графік черги Укрзалізниці, тому перед переходом програма один раз його читає.
