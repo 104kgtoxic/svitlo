@@ -105,7 +105,7 @@ const slug = (street) => [...street.toLowerCase().replace(/^вул\.\s*/, '').re
 const streetOrder = (a, b) => a.replace(/^\S+\.\s*/, '').localeCompare(b.replace(/^\S+\.\s*/, ''), 'uk');
 // У довіднику оператора трапляються злиті або скорочені назви; на сторінках пишемо їх так, як кажуть люди.
 const KNOWN = { 'вул. Мирного П.': 'вул. Панаса Мирного', 'шосеНовоград-Волинське шосе': 'Новоград-Волинське шосе' };
-const streetName = (street) => KNOWN[street] || street.replace(/^пр\.\s*/, 'просп. ').replace(/^шосе(?=\S)/, 'шосе ');
+const streetName = (street) => KNOWN[street] || street.replace(/^пр\.\s*/, 'просп. ').replace(/^шосе(?=\S)/, 'шосе ').replace(/["'ʼ]/g, '’');
 const queuesOf = (groups) => [...new Set(Object.keys(groups).flatMap((k) => k.split('+')))].sort();
 async function load(env, file) {
   try {
