@@ -88,6 +88,25 @@ function hours(data, date, queue) {
   return Array.isArray(slots) && slots.length === 48 ? rangesOf(slots) : null;
 }
 const hoursText = (ranges) => (!ranges ? 'Ще немає' : ranges.length ? ranges.map(([a, b]) => clock(a) + '–' + clock(b)).join(', ') : 'Відключень немає');
+// Довідник адрес великий, тому тримаємо його розібраним 10 хвилин.
+let book = null;
+async function addressBook(env) {
+  if (!book || Date.now() - book.at > 600000) {
+    const places = (await load(env, 'addresses.json')).places || {};
+    for (const path of STREET_TOWNS) places[TOWNS[path][0]] = Object.fromEntries(Object.entries(places[TOWNS[path][0]] || {}).map(([street, groups]) => [streetName(street), groups]));
+    book = { at: Date.now(), places };
+  }
+  return book.places;
+}
+// Окремі сторінки вулиць: поки лише для Шепетівки.
+const STREET_TOWNS = ['/shepetivka'];
+const LATIN = { а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ie', ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'i', й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '', ю: 'iu', я: 'ia' };
+const slug = (street) => [...street.toLowerCase().replace(/^вул\.\s*/, '').replace(/[’'ʼ]/g, '')].map((c) => LATIN[c] ?? c).join('').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const streetOrder = (a, b) => a.replace(/^\S+\.\s*/, '').localeCompare(b.replace(/^\S+\.\s*/, ''), 'uk');
+// У довіднику оператора трапляються злиті або скорочені назви; на сторінках пишемо їх так, як кажуть люди.
+const KNOWN = { 'вул. Мирного П.': 'вул. Панаса Мирного', 'шосеНовоград-Волинське шосе': 'Новоград-Волинське шосе' };
+const streetName = (street) => KNOWN[street] || street.replace(/^пр\.\s*/, 'просп. ').replace(/^шосе(?=\S)/, 'шосе ');
+const queuesOf = (groups) => [...new Set(Object.keys(groups).flatMap((k) => k.split('+')))].sort();
 async function load(env, file) {
   try {
     const r = await fetch(SYNC_URL + '/' + file, { signal: AbortSignal.timeout(6000) });
@@ -118,6 +137,10 @@ const ADDRESS = '<p class="go"><a class="primary-button as-link" href="/">Зна
 const TOWN_LINKS = Object.entries(TOWNS).map(([path, [name]]) => '<a href="' + path + '">' + name + '</a>').join('');
 const QUEUE_LINKS = QUEUES.map((q) => '<a href="' + queuePath(q) + '">Черга ' + q + '</a>').join('');
 function page(request, path, title, description, body, status = 200) {
+  // Шлях до сторінки для Google: головна, область або місто, сама сторінка.
+  const town = path.match(/^(\/[a-z]+)\/./)?.[1], name = (body.match(/<h1>(.*?)<\/h1>/) || [])[1] || title;
+  const trail = [['Світло у вашому домі', '/'], ...(path === REGION ? [] : [['Хмельницька область', REGION]]), ...(town ? [[TOWNS[town][0], town]] : []), [name, path]];
+  const crumbs = JSON.stringify({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: trail.map(([label, to], i) => ({ '@type': 'ListItem', position: i + 1, name: label.replace(/&quot;/g, '"').replace(/&amp;/g, '&'), item: SITE + to })) }).replace(/</g, '\\u003c');
   const html = `<!doctype html>
 <html lang="uk" data-theme="light">
 <head>
@@ -137,11 +160,12 @@ function page(request, path, title, description, body, status = 200) {
   <meta property="og:url" content="${SITE}${path}">
   <meta property="og:locale" content="uk_UA">
   <meta property="og:image" content="${SITE}/og.png?v=2">
+  <script type="application/ld+json">${crumbs}</script>
   <script>try { document.documentElement.dataset.theme = localStorage.getItem('svitlo-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch {}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=d27">
+  <link rel="stylesheet" href="/styles.css?v=d28">
 </head>
 <body>
   <main class="shell">
@@ -158,32 +182,56 @@ ${body}
   if (new URL(request.url).hostname !== new URL(SITE).hostname) headers['x-robots-tag'] = 'noindex';
   return new Response(html, { status, headers });
 }
+// Вулиця: години її черг і будинки кожної черги.
+function streetPage(request, path, townPath, key, data, places, today) {
+  const [name] = TOWNS[townPath] || [], found = STREET_TOWNS.includes(townPath) ? Object.entries(places[name] || {}).filter(([street]) => slug(street) === key) : [];
+  if (!found.length) return null;
+  const street = found[0][0], groups = {};
+  for (const [, part] of found) for (const [k, houses] of Object.entries(part)) groups[k] = [...new Set([...(groups[k] || []), ...houses])]; // «400 річчя» і «400-річчя» це одна вулиця
+  const queues = queuesOf(groups), full = name + ', ' + street, days = kyivDay(0);
+  const now = queues.map((q) => q + ': ' + hoursText(hours(data, days, q)).toLowerCase()).join('; ');
+  const sorted = (houses) => [...houses].sort((a, b) => a.localeCompare(b, 'uk', { numeric: true }));
+  return page(request, path, 'Відключення світла ' + full + ': графік ГПВ на сьогодні', full + ', черга ' + queues.join(', ') + '. Без світла ' + today + ': ' + now + '. Графік погодинних відключень (ГПВ) за номером будинку.',
+    '<p class="small"><a href="' + townPath + '">' + name + ', усі вулиці</a></p><h1>Відключення світла: ' + esc(full) + '</h1><p class="lead">' + (queues.length > 1 ? 'На цій вулиці кілька черг: ' + queues.join(', ') + '. Знайдіть нижче свій будинок.' : 'Уся вулиця належить до черги ' + queues[0] + '.') + '</p>'
+    + '<h2>Години без світла</h2>' + queueTable(data, queues) + '<p class="small">' + checkedText(data) + '</p><h2>Будинки та черги</h2>'
+    + Object.keys(groups).sort().map((k) => '<p class="houses"><b>' + (k.includes('+') ? 'Черги ' + k.split('+').join(' і ') : 'Черга ' + k) + '</b> ' + sorted(groups[k]).map(esc).join(', ') + '</p>').join('')
+    + '<p class="small">Немає вашого будинку? Можливо, він живиться від Укрзалізниці, у неї інший графік. Перевірте його в пошуку за адресою.</p>' + ADDRESS);
+}
+async function sitemap(env) {
+  const places = await addressBook(env);
+  const paths = ['/', REGION, ...Object.keys(TOWNS), ...QUEUES.map(queuePath), ...STREET_TOWNS.flatMap((town) => [...new Set(Object.keys(places[TOWNS[town][0]] || {}).map(slug))].filter(Boolean).sort().map((key) => town + '/' + key))];
+  return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + paths.map((path) => '  <url><loc>' + SITE + path + '</loc></url>\n').join('') + '</urlset>\n', { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+}
 async function searchPage(request, env, path) {
   const today = dayLabel(kyivDay(0)), data = await load(env, 'schedules.json');
   // Не плутаємо «не завантажилось» із «оператор не опублікував».
   if (!data.checked_at) return page(request, path, 'Графік відключень світла | Світло у вашому домі', 'Графік відключень світла Хмельницькобленерго.', '<h1>Графік не завантажився</h1><p class="lead">Оновіть сторінку за хвилину.</p>' + ADDRESS, 503);
   if (path === REGION) {
-    return page(request, path, 'Графік відключень світла, Хмельницька область: усі черги на сьогодні й завтра', 'Години відключень світла для черг 1.1–6.2 Хмельницькобленерго на сьогодні, ' + today + ', і на завтра. Черга за вашою адресою.',
-      '<h1>Графік відключень світла, Хмельницька область</h1><p class="lead">Години без світла для всіх 12 черг Хмельницькобленерго.</p>' + queueTable(data, QUEUES) + '<p class="small">' + checkedText(data) + '</p>' + ADDRESS);
+    return page(request, path, 'Відключення світла Хмельницькобленерго: графік ГПВ на сьогодні й завтра, усі черги', 'Графік погодинних відключень (ГПВ) у Хмельницькій області для черг 1.1–6.2 на сьогодні, ' + today + ', і на завтра. Години без світла для кожної черги й адреси.',
+      '<h1>Графік відключень світла, Хмельницька область</h1><p class="lead">Графік погодинних відключень (ГПВ) Хмельницькобленерго для всіх 12 черг.</p><h2>Години без світла</h2>' + queueTable(data, QUEUES) + '<p class="small">' + checkedText(data) + '</p>' + ADDRESS);
   }
   const queue = path.match(/^\/cherha-([1-6])-([12])$/);
   if (queue) {
-    const q = queue[1] + '.' + queue[2], book = await load(env, 'addresses.json');
+    const q = queue[1] + '.' + queue[2], all = await addressBook(env);
     const now = hours(data, kyivDay(0), q);
-    const places = Object.entries(book.places || {}).filter(([, streets]) => Object.values(streets).some((s) => Object.keys(s).some((k) => k.split('+').includes(q)))).map(([name]) => name).sort((a, b) => a.localeCompare(b, 'uk'));
+    const places = Object.entries(all).filter(([, streets]) => Object.values(streets).some((s) => Object.keys(s).some((k) => k.split('+').includes(q)))).map(([name]) => name).sort((a, b) => a.localeCompare(b, 'uk'));
+    const towns = Object.values(TOWNS).map(([town]) => town).filter((town) => places.includes(town));
     const links = Object.fromEntries(Object.entries(TOWNS).map(([p, [name]]) => [name, p]));
-    return page(request, path, 'Черга ' + q + ': графік відключень світла сьогодні, Хмельницькобленерго', 'Черга ' + q + ', ' + today + ': ' + (!now ? 'графік ще не опубліковано' : now.length ? 'без світла ' + hoursText(now) : 'відключень немає') + '. Графік Хмельницькобленерго на сьогодні й завтра.',
-      '<h1>Черга ' + q + ': графік відключень світла</h1><p class="lead">Хмельницькобленерго, Хмельницька область.</p>' + dayBlock(data, q, 0) + dayBlock(data, q, 1) + '<p class="small">' + checkedText(data) + '</p>'
+    return page(request, path, 'Черга ' + q + ': відключення світла сьогодні, графік ГПВ Хмельницькобленерго', 'Черга ' + q + ', ' + today + ': ' + (!now ? 'графік ще не опубліковано' : now.length ? 'без світла ' + hoursText(now) : 'відключень немає') + '. Графік погодинних відключень (ГПВ)' + (towns.length ? ': ' + towns.join(', ') + '.' : '.'),
+      '<h1>Черга ' + q + ': графік відключень світла</h1><p class="lead">Графік погодинних відключень (ГПВ) Хмельницькобленерго.</p>' + dayBlock(data, q, 0) + dayBlock(data, q, 1) + '<p class="small">' + checkedText(data) + '</p>'
       + '<p class="notify"><a class="remind" id="bot" href="https://t.me/svitlo_yh_bot?start=q' + queue[1] + '-' + queue[2] + '">Сповіщати в Telegram</a><span>Бот нагадає про відключення черги ' + q + '.</span></p>'
       + "<script>if (matchMedia('(hover: hover) and (pointer: fine)').matches) document.getElementById('bot').href = 'tg://resolve?domain=svitlo_yh_bot&start=q" + queue[1] + '-' + queue[2] + "';</script>"
       + (places.length ? '<h2>Де є черга ' + q + '</h2><p>Шепетівський РЕМ: ' + places.map((name) => (links[name] ? '<a href="' + links[name] + '">' + esc(name) + '</a>' : esc(name))).join(', ') + '.</p>' : '') + ADDRESS);
   }
-  const [name, where] = TOWNS[path], book = await load(env, 'addresses.json');
-  const streets = Object.entries(book.places?.[name] || {}).map(([street, groups]) => [street, [...new Set(Object.keys(groups).flatMap((k) => k.split('+')))].sort()]).sort((a, b) => a[0].replace(/^\S+\.\s*/, '').localeCompare(b[0].replace(/^\S+\.\s*/, ''), 'uk'));
+  const [, townPath, streetSlug] = path.match(/^(\/[a-z]+)\/([a-z0-9-]+)$/) || [];
+  if (streetSlug) return streetPage(request, path, townPath, streetSlug, data, await addressBook(env), today);
+  const [name, where] = TOWNS[path], places = await addressBook(env);
+  const streets = Object.entries(places[name] || {}).map(([street, groups]) => [street, queuesOf(groups)]).sort((a, b) => streetOrder(a[0], b[0]));
   const queues = QUEUES.filter((q) => streets.some(([, list]) => list.includes(q)));
-  return page(request, path, 'Графік відключень світла, ' + name + ': сьогодні й завтра, черги за вулицями', 'Коли вимкнуть світло у ' + where + ' сьогодні, ' + today + ', і завтра. Години для кожної черги та список вулиць із чергами.',
-    '<h1>Графік відключень світла, ' + name + '</h1><p class="lead">Черги Хмельницькобленерго та вулиці, які до них належать.</p>' + queueTable(data, queues.length ? queues : QUEUES) + '<p class="small">' + checkedText(data) + ' Деякі адреси живляться від Укрзалізниці, у них інший графік: його видно в пошуку за адресою.</p>' + ADDRESS
-    + (streets.length ? '<h2>Вулиці та черги</h2><p class="small">Якщо біля вулиці кілька черг, вони різні для різних будинків.</p><ul class="streets">' + streets.map(([street, list]) => '<li><span>' + esc(street) + '</span> ' + list.map((q) => '<a href="' + queuePath(q) + '">' + q + '</a>').join(', ') + '</li>').join('') + '</ul>' : ''));
+  const own = STREET_TOWNS.includes(path);
+  return page(request, path, 'Відключення світла ' + name + ': графік ГПВ на сьогодні й завтра за чергами та вулицями', 'Коли вимкнуть світло у ' + where + ' сьогодні, ' + today + ', і завтра: години без світла для кожної черги та вулиці. Графік погодинних відключень (ГПВ).',
+    '<h1>Графік відключень світла, ' + name + '</h1><p class="lead">Графік погодинних відключень (ГПВ) Хмельницькобленерго: черги та вулиці, які до них належать.</p><h2>Години без світла</h2>' + queueTable(data, queues.length ? queues : QUEUES) + '<p class="small">' + checkedText(data) + ' Деякі адреси живляться від Укрзалізниці, у них інший графік: його видно в пошуку за адресою.</p>' + ADDRESS
+    + (streets.length ? '<h2>Вулиці та черги</h2><p class="small">Якщо біля вулиці кілька черг, вони різні для різних будинків.</p><ul class="streets">' + streets.map(([street, list]) => '<li>' + (own ? '<a class="street" href="' + path + '/' + slug(street) + '">' + esc(street) + '</a> ' : '<span>' + esc(street) + '</span> ') + list.map((q) => '<a href="' + queuePath(q) + '">' + q + '</a>').join(', ') + '</li>').join('') + '</ul>' : ''));
 }
 
 export default {
@@ -191,12 +239,14 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/ad-contact') return adContact(request, env);
     if (url.pathname === '/api/reminder.ics') return reminder(url);
-    if (url.pathname === REGION || TOWNS[url.pathname] || /^\/cherha-[1-6]-[12]$/.test(url.pathname)) {
+    const street = url.pathname.match(/^(\/[a-z]+)\/[a-z0-9-]+$/);
+    if (url.pathname === '/sitemap.xml' || url.pathname === REGION || TOWNS[url.pathname] || (street && STREET_TOWNS.includes(street[1])) || /^\/cherha-[1-6]-[12]$/.test(url.pathname)) {
       // Готову сторінку тримаємо дві хвилини, щоб не збирати її для кожного відвідувача.
       const key = new Request(url.origin + url.pathname), cache = globalThis.caches?.default;
       const saved = await cache?.match(key);
       if (saved) return saved;
-      const ready = await searchPage(request, env, url.pathname);
+      const ready = url.pathname === '/sitemap.xml' ? await sitemap(env) : await searchPage(request, env, url.pathname);
+      if (!ready) return env.ASSETS.fetch(request); // такої вулиці немає: звичайна сторінка 404
       if (cache && ready.ok) ctx?.waitUntil(cache.put(key, ready.clone()));
       return ready;
     }

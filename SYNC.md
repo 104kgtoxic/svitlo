@@ -141,3 +141,5 @@ API віддає офіційний тижневий графік і не каж
 ## Сторінки для Google
 
 `/khmelnytska-oblast` (усі 12 черг), `/cherha-1-1` … `/cherha-6-2`, `/shepetivka`, `/slavuta`, `/netishyn`, `/iziaslav`, `/polonne`. Їх збирає `public/_worker.js` з тих самих `schedules.json` і `addresses.json`, тому графік видно в самій сторінці. Нове місто: додати в `TOWNS`, `_routes.json` і `sitemap.xml`. Тестовий сайт віддає `noindex`.
+
+Вулиці: `/shepetivka/<вулиця латиницею>` з годинами черг і будинками. Інше місто вмикається в `STREET_TOWNS` і `_routes.json`. `sitemap.xml` збирає програма, файл у `public` лише запасний.

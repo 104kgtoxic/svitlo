@@ -1,1 +1,1 @@
-{ "version": 1, "include": ["/api/*", "/khmelnytska-oblast", "/cherha-*", "/shepetivka", "/slavuta", "/netishyn", "/iziaslav", "/polonne"], "exclude": [] }
+{ "version": 1, "include": ["/api/*", "/sitemap.xml", "/khmelnytska-oblast", "/cherha-*", "/shepetivka", "/shepetivka/*", "/slavuta", "/netishyn", "/iziaslav", "/polonne"], "exclude": [] }
