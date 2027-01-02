@@ -447,18 +447,32 @@ $('result-body').addEventListener('click', (event) => {
   new Set(places).forEach((query) => { fetch(SYNC_URL + '/uz/search?' + query, { keepalive: true }).catch(() => {}); });
 });
 
-function renderSchedule(item) {
+// Офіційні номери операторів мережі. Обленерго: hoe.com.ua, номери для повідомлень про відсутність світла.
+const PHONES = {
+  khmelnytska_oblast_oblenergo: ['в обленерго, цілодобово', ['067 010 50 62', '050 010 50 62']],
+  ukrzaliznytsia: ['в Укрзалізницю, цілодобово й безкоштовно', ['0 800 500 058']],
+};
+function callLine(slug) {
+  if (!PHONES[slug]) return '';
+  const [where, phones] = PHONES[slug];
+  return '<p class="call">Зникло світло поза графіком? Телефонуйте ' + where + ':<span>'
+    + phones.map((phone) => '<a href="tel:' + phone.replace(/ /g, '').replace(/^0(?!800)/, '+380') + '">' + phone + '</a>').join('') + '</span></p>';
+}
+
+function renderSchedule(item, index, all) {
+  // Кілька черг одного оператора: номери показуємо один раз.
+  const call = all.findIndex((other) => other.supplier_slug === item.supplier_slug) === index ? callLine(item.supplier_slug) : '';
   const day = shownDay;
   const dayName = day ? 'завтра' : 'сьогодні';
   const schedule = scheduleFor(item, day);
   const name = '<p class="provider-name"><b>Черга ' + esc(item.queue) + '</b>, ' + esc(providerLabel(item)) + '</p>';
   const checked = checkedLabel();
   if (!schedule && !checked) {
-    return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p></section>';
+    return '<section class="provider">' + name + '<p class="status-line">Графік не завантажився</p><p class="no-schedule">Сервіс графіків зараз не відповідає. Оновіть сторінку за кілька хвилин.</p>' + call + '</section>';
   }
   if (!schedule || !Array.isArray(schedule.today) || !schedule.today.length) {
     return '<section class="provider">' + name + '<p class="status-line">Графіка на ' + dayName + ' ще немає</p><p class="no-schedule">Оператор його не опублікував.'
-      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + '</section>';
+      + (checked ? ' Остання перевірка: ' + checked + '.' : '') + '</p>' + call + '</section>';
   }
   const slots = scheduleSlots(schedule);
   const possible = Array.isArray(schedule.today_possible) ? schedule.today_possible : [];
@@ -475,7 +489,7 @@ function renderSchedule(item) {
   const list = ranges.length ? '<div class="outages">' + ranges.map(([start, end]) => '<p class="outage"><b>' + slotLabel(start) + '–' + slotLabel(end) + '</b><span><i>без світла </i>' + durationLabel((end - start) * 30) + '</span>' + reminderLink(start, end, item.queue, day) + '</p>').join('') + '</div>'
     + (ranges.some(([start]) => day || start * 30 > minuteOfDay()) ? '<p class="remind-note">Календар нагадає про відключення. Якщо графік зміниться, додайте його ще раз.</p>' : '') : '';
   const date = dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' });
-  return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots)))
+  return '<section class="provider">' + name + (day ? renderTomorrowStatus(ranges) : (item.uzSchedule ? renderWeeklyStatus(ranges) : renderStatus(slots))) + call
     + '<div class="day" role="group" aria-label="Графік на ' + dayName + ', ' + date + '"><div class="day-parts">' + parts + '</div>' + legend + '</div>' + list
     + '<p class="checked">Графік на ' + dayName + ', ' + date + '.' + (item.uzSchedule || !checked ? '' : ' Перевірено ' + checked + '.') + '</p>' + '</section>';
 }
@@ -537,7 +551,7 @@ function renderResult(assignments, addressLabel) {
   document.body.classList.add('has-result');
   $('result-body').innerHTML = assignments.length
     ? assignments.map(renderSchedule).join('') + notifyLink()
-    : '<div class="address-warning"><strong>Не знайшли чергу для цього номера</strong><span>Оператор не вказав її у своїх списках. Перевірте номер будинку або зателефонуйте в обленерго.</span></div>';
+    : '<div class="address-warning"><strong>Не знайшли чергу для цього номера</strong><span>Оператор не вказав її у своїх списках. Перевірте номер будинку або зателефонуйте в обленерго.</span></div>' + callLine('khmelnytska_oblast_oblenergo');
 }
 
 // Адреси зберігаються лише в цьому браузері.

@@ -133,7 +133,7 @@ function dayBlock(data, queue, shift) {
   return title + (ranges.length ? '<ul class="times">' + ranges.map(([a, b]) => '<li><b>' + clock(a) + '–' + clock(b) + '</b> без світла ' + lasts(b - a) + '</li>').join('') + '</ul>' : '<p>За графіком відключень немає.</p>')
     + '<div class="day" aria-hidden="true"><div class="day-parts">' + ['Ніч', 'Ранок', 'День', 'Вечір'].map((part, i) => '<div class="part"><h4>' + part + '</h4><ol>' + [0, 1, 2, 3, 4, 5].map((h) => cell(i * 6 + h)).join('') + '</ol></div>').join('') + '</div></div>';
 }
-const ADDRESS = '<p class="go"><a class="primary-button as-link" href="/">Знайти графік за адресою</a></p>';
+const ADDRESS = '<p class="call">Зникло світло поза графіком? Телефонуйте в обленерго, цілодобово:<span><a href="tel:+380670105062">067 010 50 62</a><a href="tel:+380500105062">050 010 50 62</a></span></p><p class="call">Якщо будинок живиться від Укрзалізниці:<span><a href="tel:0800500058">0 800 500 058</a></span></p><p class="go"><a class="primary-button as-link" href="/">Знайти графік за адресою</a></p>';
 const TOWN_LINKS = Object.entries(TOWNS).map(([path, [name]]) => '<a href="' + path + '">' + name + '</a>').join('');
 const QUEUE_LINKS = QUEUES.map((q) => '<a href="' + queuePath(q) + '">Черга ' + q + '</a>').join('');
 function page(request, path, title, description, body, status = 200) {
@@ -165,7 +165,7 @@ function page(request, path, title, description, body, status = 200) {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;700&family=Fira+Sans+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=d28">
+  <link rel="stylesheet" href="/styles.css?v=d29">
 </head>
 <body>
   <main class="shell">
